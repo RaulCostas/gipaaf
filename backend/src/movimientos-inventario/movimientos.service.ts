@@ -700,7 +700,9 @@ export class MovimientosInventarioService implements OnModuleInit {
                 { codigo: 'MAX-MPROM LL', nuevaCantidad: 13 },
                 { codigo: 'A21-09777', nuevaCantidad: 10 },
                 { codigo: '200384.90', nuevaCantidad: 1 },
-                { codigo: '400584.90', nuevaCantidad: 1 }
+                { codigo: '400584.90', nuevaCantidad: 1 },
+                { codigo: 'ZY-LB-09', nuevaCantidad: 148 },
+                { codigo: '0500BP202417', nuevaCantidad: 33 }
             ];
 
             const prodRepo = this.loteRepo.manager.getRepository(Producto);

@@ -1580,129 +1580,133 @@ const ProformasPage: React.FC = () => {
 
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left border-collapse mt-2 min-w-[550px]">
-                                <thead>
-                                    <tr className="bg-muted/50 border-y">
-                                        <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Producto</th>
-                                        <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Cant.</th>
-                                        <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">P.Unit</th>
-                                        <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Desc. %</th>
-                                        <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">3% Fijo</th>
-                                        <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Subtotal</th>
-                                        <th className="p-3"></th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y">
-                                    {newProforma.detalles.length === 0 && (
-                                        <tr>
-                                            <td colSpan={7} className="p-8 text-center text-muted-foreground italic">
-                                                El carrito está vacío.
-                                            </td>
+                                    <thead>
+                                        <tr className="bg-muted/50 border-y">
+                                            <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Producto</th>
+                                            <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Cant.</th>
+                                            <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">P.Unit</th>
+                                            <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Desc. %</th>
+                                            {isViewing && newProforma.detalles.some((det: any) => Boolean(det.aplicaDescuentoFijo)) && (
+                                                <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">3% Fijo</th>
+                                            )}
+                                            <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Subtotal</th>
+                                            <th className="p-3"></th>
                                         </tr>
-                                    )}
-                                    {newProforma.detalles.map((det: any, index: number) => {
-                                        const prodIdNum = Number(det.productoId || det.producto?.id);
-                                        const marcaNombre = det.producto?.marca?.nombre || products?.find((p: any) => p.id === prodIdNum)?.marca?.nombre;
-                                        const stockDisp = getProductStock(prodIdNum);
-                                        const isExceeded = det.cantidad > stockDisp;
-
-                                        return (
-                                            <tr key={index} className={`transition-colors ${isExceeded ? 'bg-red-500/10 border-l-4 border-l-red-500 hover:bg-red-500/15' : 'hover:bg-accent/30'}`}>
-                                                <td className="p-3">
-                                                    <div className="font-medium text-xs flex items-center gap-1.5 flex-wrap">
-                                                        <span>{det.producto?.nombre}</span>
-                                                        {isExceeded && (
-                                                            <span className="px-1.5 py-0.5 bg-red-500/20 text-red-600 dark:text-red-400 rounded text-[10px] font-bold">
-                                                                Excede stock ({stockDisp} disp.)
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-[10px] text-muted-foreground font-mono flex items-center gap-1.5 flex-wrap">
-                                                        <span>{det.producto?.codigo}</span>
-                                                        {marcaNombre && (
-                                                            <span className="font-sans font-semibold text-primary/80 bg-primary/10 px-1.5 py-0.2 rounded">
-                                                                {marcaNombre}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                                <td className="p-3 text-center">
-                                                    <div className="flex flex-col items-center gap-1">
-                                                        <input
-                                                            type="number"
-                                                            min="1"
-                                                            value={det.cantidad}
-                                                            onChange={(e) => updateDetail(index, 'cantidad', parseFloat(e.target.value) || 0)}
-                                                            disabled={isViewing}
-                                                            className={`w-20 p-2 border rounded-lg bg-background text-center text-sm text-foreground outline-none transition-all font-medium ${
-                                                                isExceeded 
-                                                                    ? 'border-red-500 bg-red-500/10 text-red-600 font-bold focus:ring-2 focus:ring-red-500/20' 
-                                                                    : 'focus:ring-2 focus:ring-primary/20 hover:border-primary/50'
-                                                            } disabled:opacity-50 disabled:bg-muted/40`}
-                                                        />
-                                                        <span className={`text-[10px] ${isExceeded ? 'text-red-500 font-bold' : 'text-muted-foreground'}`}>
-                                                            Stock: {stockDisp}
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td className="p-3 text-center">
-                                                    <input
-                                                        type="number"
-                                                        step="0.01"
-                                                        value={det.precioUnitario}
-                                                        onChange={(e) => updateDetail(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
-                                                        disabled={isViewing}
-                                                        className="w-24 p-2 border rounded-lg bg-background text-center text-sm text-foreground focus:ring-2 focus:ring-primary/20 hover:border-primary/50 outline-none transition-all font-medium disabled:opacity-50 disabled:bg-muted/40"
-                                                    />
-                                                </td>
-                                                <td className="p-3 text-center">
-                                                    <div className="flex items-center justify-center gap-1">
-                                                        <input
-                                                            type="number"
-                                                            min="0"
-                                                            max="100"
-                                                            step="0.5"
-                                                            placeholder="0"
-                                                            value={det.descuentoPorcentaje || ''}
-                                                            onChange={(e) => updateDetail(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
-                                                            disabled={isViewing}
-                                                            className="w-16 p-2 border rounded-lg bg-background text-center text-sm text-foreground focus:ring-2 focus:ring-primary/20 hover:border-primary/50 outline-none transition-all font-medium disabled:opacity-50 disabled:bg-muted/40"
-                                                        />
-                                                        <span className="text-xs text-muted-foreground font-semibold">%</span>
-                                                    </div>
-                                                </td>
-                                                <td className="p-3 text-center">
-                                                    <label className="inline-flex items-center justify-center cursor-pointer select-none">
-                                                        <input
-                                                            disabled={isViewing}
-                                                            type="checkbox"
-                                                            checked={Boolean(det.aplicaDescuentoFijo)}
-                                                            onChange={(e) => updateDetail(index, 'aplicaDescuentoFijo', e.target.checked)}
-                                                            className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
-                                                        />
-                                                    </label>
-                                                </td>
-                                                <td className={`p-3 text-center font-bold ${isExceeded ? 'text-red-600' : ''}`}>
-                                                    <div className="flex flex-col items-center">
-                                                        <span>{formatCurrencyAmount(det.subtotal)}</span>
-                                                        {(Number(det.descuentoPorcentaje) > 0 || Boolean(det.aplicaDescuentoFijo)) && (
-                                                            <span className="text-[10px] font-normal text-muted-foreground line-through">
-                                                                {formatCurrencyAmount(det.cantidad * det.precioUnitario)}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                                <td className="p-3 text-right">
-                                                    {!isViewing && (
-                                                        <button type="button" onClick={() => removeDetail(index)} className="text-destructive hover:scale-110 transition-transform">
-                                                            <Trash2 className="w-4 h-4" />
-                                                        </button>
-                                                    )}
+                                    </thead>
+                                    <tbody className="divide-y">
+                                        {newProforma.detalles.length === 0 && (
+                                            <tr>
+                                                <td colSpan={isViewing && newProforma.detalles.some((det: any) => Boolean(det.aplicaDescuentoFijo)) ? 7 : 6} className="p-8 text-center text-muted-foreground italic">
+                                                    El carrito está vacío.
                                                 </td>
                                             </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
+                                        )}
+                                        {newProforma.detalles.map((det: any, index: number) => {
+                                            const prodIdNum = Number(det.productoId || det.producto?.id);
+                                            const marcaNombre = det.producto?.marca?.nombre || products?.find((p: any) => p.id === prodIdNum)?.marca?.nombre;
+                                            const stockDisp = getProductStock(prodIdNum);
+                                            const isExceeded = det.cantidad > stockDisp;
+
+                                            return (
+                                                <tr key={index} className={`transition-colors ${isExceeded ? 'bg-red-500/10 border-l-4 border-l-red-500 hover:bg-red-500/15' : 'hover:bg-accent/30'}`}>
+                                                    <td className="p-3">
+                                                        <div className="font-medium text-xs flex items-center gap-1.5 flex-wrap">
+                                                            <span>{det.producto?.nombre}</span>
+                                                            {isExceeded && (
+                                                                <span className="px-1.5 py-0.5 bg-red-500/20 text-red-600 dark:text-red-400 rounded text-[10px] font-bold">
+                                                                    Excede stock ({stockDisp} disp.)
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="text-[10px] text-muted-foreground font-mono flex items-center gap-1.5 flex-wrap">
+                                                            <span>{det.producto?.codigo}</span>
+                                                            {marcaNombre && (
+                                                                <span className="font-sans font-semibold text-primary/80 bg-primary/10 px-1.5 py-0.2 rounded">
+                                                                    {marcaNombre}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                    <td className="p-3 text-center">
+                                                        <div className="flex flex-col items-center gap-1">
+                                                            <input
+                                                                type="number"
+                                                                min="1"
+                                                                value={det.cantidad}
+                                                                onChange={(e) => updateDetail(index, 'cantidad', parseFloat(e.target.value) || 0)}
+                                                                disabled={isViewing}
+                                                                className={`w-20 p-2 border rounded-lg bg-background text-center text-sm text-foreground outline-none transition-all font-medium ${
+                                                                    isExceeded 
+                                                                        ? 'border-red-500 bg-red-500/10 text-red-600 font-bold focus:ring-2 focus:ring-red-500/20' 
+                                                                        : 'focus:ring-2 focus:ring-primary/20 hover:border-primary/50'
+                                                                } disabled:opacity-50 disabled:bg-muted/40`}
+                                                            />
+                                                            <span className={`text-[10px] ${isExceeded ? 'text-red-500 font-bold' : 'text-muted-foreground'}`}>
+                                                                Stock: {stockDisp}
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="p-3 text-center">
+                                                        <input
+                                                            type="number"
+                                                            step="0.01"
+                                                            value={det.precioUnitario}
+                                                            onChange={(e) => updateDetail(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
+                                                            disabled={isViewing}
+                                                            className="w-24 p-2 border rounded-lg bg-background text-center text-sm text-foreground focus:ring-2 focus:ring-primary/20 hover:border-primary/50 outline-none transition-all font-medium disabled:opacity-50 disabled:bg-muted/40"
+                                                        />
+                                                    </td>
+                                                    <td className="p-3 text-center">
+                                                        <div className="flex items-center justify-center gap-1">
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                max="100"
+                                                                step="0.5"
+                                                                placeholder="0"
+                                                                value={det.descuentoPorcentaje || ''}
+                                                                onChange={(e) => updateDetail(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
+                                                                disabled={isViewing}
+                                                                className="w-16 p-2 border rounded-lg bg-background text-center text-sm text-foreground focus:ring-2 focus:ring-primary/20 hover:border-primary/50 outline-none transition-all font-medium disabled:opacity-50 disabled:bg-muted/40"
+                                                            />
+                                                            <span className="text-xs text-muted-foreground font-semibold">%</span>
+                                                        </div>
+                                                    </td>
+                                                    {isViewing && newProforma.detalles.some((det: any) => Boolean(det.aplicaDescuentoFijo)) && (
+                                                        <td className="p-3 text-center">
+                                                            <label className="inline-flex items-center justify-center cursor-pointer select-none">
+                                                                <input
+                                                                    disabled={isViewing}
+                                                                    type="checkbox"
+                                                                    checked={Boolean(det.aplicaDescuentoFijo)}
+                                                                    onChange={(e) => updateDetail(index, 'aplicaDescuentoFijo', e.target.checked)}
+                                                                    className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
+                                                                />
+                                                            </label>
+                                                        </td>
+                                                    )}
+                                                    <td className={`p-3 text-center font-bold ${isExceeded ? 'text-red-600' : ''}`}>
+                                                        <div className="flex flex-col items-center">
+                                                            <span>{formatCurrencyAmount(det.subtotal)}</span>
+                                                            {(Number(det.descuentoPorcentaje) > 0 || Boolean(det.aplicaDescuentoFijo)) && (
+                                                                <span className="text-[10px] font-normal text-muted-foreground line-through">
+                                                                    {formatCurrencyAmount(det.cantidad * det.precioUnitario)}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                    <td className="p-3 text-right">
+                                                        {!isViewing && (
+                                                            <button type="button" onClick={() => removeDetail(index)} className="text-destructive hover:scale-110 transition-transform">
+                                                                <Trash2 className="w-4 h-4" />
+                                                            </button>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </div>
