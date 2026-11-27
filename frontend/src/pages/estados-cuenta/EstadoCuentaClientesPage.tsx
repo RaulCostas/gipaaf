@@ -784,6 +784,7 @@ const EstadoCuentaClientesPage: React.FC = () => {
     };
 
     const getGroupedExportData = (): GroupedExportSection[] => {
+        const targetList = selectedClientForDetail ? currentClientVentas : filteredVentas;
         const groupsMap = new Map<string, {
             clientCode: string;
             clientTitle: string;
@@ -793,7 +794,7 @@ const EstadoCuentaClientesPage: React.FC = () => {
             totalSaldo: number;
         }>();
 
-        filteredVentas.forEach(v => {
+        targetList.forEach(v => {
             const cliKey = v.cliente?.id ? String(v.cliente.id) : 'sin_cliente';
             const clientTitle = getClientGroupTitle(v.cliente);
             const clientCode = (v.cliente?.codigo || '').trim();
@@ -892,7 +893,9 @@ const EstadoCuentaClientesPage: React.FC = () => {
         let totalCobrado = 0;
         let totalSaldo = 0;
 
-        filteredVentas.forEach(v => {
+        const targetList = selectedClientForDetail ? currentClientVentas : filteredVentas;
+
+        targetList.forEach(v => {
             const total = Number(v.total) || 0;
             const saldo = Number(v.saldo) || 0;
             const cobrado = Math.max(0, total - saldo);
@@ -919,19 +922,31 @@ const EstadoCuentaClientesPage: React.FC = () => {
     const handlePrint = () => {
         const groups = getGroupedExportData();
         if (!groups.length) return;
-        printGroupedData('Estado de Cuentas por Cobrar - Clientes', getExportColumns(), groups, getFiltersText(), getTotalsFooter());
+        const title = selectedClientForDetail 
+            ? `Estado de Cuenta - ${selectedClientForDetail.nombreTienda || selectedClientForDetail.displayName || 'Cliente'}`
+            : 'Estado de Cuentas por Cobrar - Clientes';
+        printGroupedData(title, getExportColumns(), groups, getFiltersText(), getTotalsFooter(), 'portrait');
     };
 
     const handleExportPDF = () => {
         const groups = getGroupedExportData();
         if (!groups.length) return;
-        exportGroupedToPDF('Estado de Cuentas por Cobrar - Clientes', getExportColumns(), groups, 'estado_cuenta_clientes', getFiltersText(), getTotalsFooter());
+        const title = selectedClientForDetail 
+            ? `Estado de Cuenta - ${selectedClientForDetail.nombreTienda || selectedClientForDetail.displayName || 'Cliente'}`
+            : 'Estado de Cuentas por Cobrar - Clientes';
+        const filename = selectedClientForDetail
+            ? `estado_cuenta_${(selectedClientForDetail.codigo || selectedClientForDetail.nombreTienda || 'cliente').toLowerCase().replace(/[^a-z0-9]/gi, '_')}`
+            : 'estado_cuenta_clientes_detalle';
+        exportGroupedToPDF(title, getExportColumns(), groups, filename, getFiltersText(), getTotalsFooter(), 'portrait');
     };
 
     const handleExportExcel = () => {
         const groups = getGroupedExportData();
         if (!groups.length) return;
-        exportGroupedToExcel(getExportColumns(), groups, 'estado_cuenta_clientes', getTotalsFooter());
+        const filename = selectedClientForDetail
+            ? `estado_cuenta_${(selectedClientForDetail.codigo || selectedClientForDetail.nombreTienda || 'cliente').toLowerCase().replace(/[^a-z0-9]/gi, '_')}`
+            : 'estado_cuenta_clientes_detalle';
+        exportGroupedToExcel(getExportColumns(), groups, filename, getTotalsFooter());
     };
 
 
@@ -1337,12 +1352,41 @@ const EstadoCuentaClientesPage: React.FC = () => {
                                 )}
                             </div>
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center flex-wrap gap-2.5">
                             <div className="text-right">
                                 <span className="text-[11px] text-muted-foreground block">Saldo Total Pendiente:</span>
                                 <span className="text-sm font-bold text-red-600 dark:text-red-400">
                                     Bs. {Number(selectedClientForDetail.totalSaldo || 0).toLocaleString('es-BO', { minimumFractionDigits: 2 })}
                                 </span>
+                            </div>
+                            <div className="flex items-center gap-1 bg-background border rounded-lg p-0.5 shadow-2xs">
+                                <button 
+                                    type="button"
+                                    onClick={handlePrint}
+                                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold hover:bg-accent rounded transition-colors text-foreground cursor-pointer"
+                                    title="Imprimir Detalle de Cuenta del Cliente"
+                                >
+                                    <Printer className="w-3.5 h-3.5 text-muted-foreground" />
+                                    <span className="hidden sm:inline">Imprimir</span>
+                                </button>
+                                <button 
+                                    type="button"
+                                    onClick={handleExportPDF}
+                                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold hover:bg-accent rounded transition-colors text-foreground cursor-pointer"
+                                    title="Exportar Detalle de Cuenta a PDF"
+                                >
+                                    <FileText className="w-3.5 h-3.5 text-red-500" />
+                                    <span>PDF</span>
+                                </button>
+                                <button 
+                                    type="button"
+                                    onClick={handleExportExcel}
+                                    className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold hover:bg-accent rounded transition-colors text-foreground cursor-pointer"
+                                    title="Exportar Detalle a Excel"
+                                >
+                                    <FileSpreadsheet className="w-3.5 h-3.5 text-green-600" />
+                                    <span className="hidden sm:inline">Excel</span>
+                                </button>
                             </div>
                             {selectedClientForDetail.clienteId > 0 && (
                                 <button

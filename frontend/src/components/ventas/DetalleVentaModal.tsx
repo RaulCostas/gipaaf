@@ -2,10 +2,11 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { salesService } from '../../api/salesService';
 import Modal from '../ui/Modal';
-import { ShoppingCart, Receipt, User, Calendar, CreditCard, Package, Building2, Store } from 'lucide-react';
+import { ShoppingCart, Receipt, User, Calendar, CreditCard, Package, Building2, Store, Printer, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { getClientPersonName } from '../../utils/clientUtils';
 import { sortDetallesByMarcaAndProduct } from '../../utils/sortUtils';
+import { printSalePdf, downloadSalePdf } from '../../utils/salePrintUtils';
 
 interface DetalleVentaModalProps {
     isOpen: boolean;
@@ -51,6 +52,32 @@ export const DetalleVentaModal: React.FC<DetalleVentaModalProps> = ({
             : '-');
 
     const hasItemDiscount = (activeNota?.detalles || []).some((d: any) => Number(d.descuentoPorcentaje) > 0);
+
+    const [isExporting, setIsExporting] = React.useState(false);
+
+    const handlePrintSaleDetail = async () => {
+        if (!activeNota) return;
+        setIsExporting(true);
+        try {
+            await printSalePdf(activeNota);
+        } catch (e) {
+            console.error('Error printing sale detail:', e);
+        } finally {
+            setIsExporting(false);
+        }
+    };
+
+    const handleDownloadSaleDetailPdf = async () => {
+        if (!activeNota) return;
+        setIsExporting(true);
+        try {
+            await downloadSalePdf(activeNota);
+        } catch (e) {
+            console.error('Error downloading sale detail PDF:', e);
+        } finally {
+            setIsExporting(false);
+        }
+    };
 
     return (
         <Modal
@@ -315,7 +342,27 @@ export const DetalleVentaModal: React.FC<DetalleVentaModalProps> = ({
                         </div>
                     </div>
 
-                    <div className="flex justify-end pt-2">
+                    <div className="flex justify-between items-center pt-3 border-t">
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                disabled={isExporting || isLoading || !activeNota}
+                                onClick={handlePrintSaleDetail}
+                                className="px-3.5 py-1.5 bg-secondary text-secondary-foreground rounded-lg text-xs font-bold hover:bg-secondary/90 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                                title="Imprimir Nota de Venta"
+                            >
+                                <Printer className="w-3.5 h-3.5" /> <span>Imprimir</span>
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isExporting || isLoading || !activeNota}
+                                onClick={handleDownloadSaleDetailPdf}
+                                className="px-3.5 py-1.5 bg-card border rounded-lg text-xs font-bold hover:bg-accent transition-all flex items-center gap-1.5 cursor-pointer shadow-xs text-red-600 dark:text-red-400 disabled:opacity-50"
+                                title="Exportar Nota de Venta a PDF"
+                            >
+                                <FileText className="w-3.5 h-3.5" /> <span>PDF</span>
+                            </button>
+                        </div>
                         <button
                             onClick={onClose}
                             className="px-4 py-2 border rounded-lg text-sm font-semibold hover:bg-accent transition-all cursor-pointer"

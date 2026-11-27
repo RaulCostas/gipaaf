@@ -562,9 +562,11 @@ export const printGroupedData = (
   columns: ExportColumn[],
   groups: GroupedExportSection[],
   subtitle?: string,
-  grandTotalFooter?: Record<string, string>
+  grandTotalFooter?: Record<string, string>,
+  orientation?: 'portrait' | 'landscape'
 ) => {
   const dateStr = format(new Date(), "dd 'de' MMMM, yyyy - HH:mm", { locale: es });
+  const pageSizeRule = orientation ? orientation : 'auto';
 
   const isNumericCol = (key: string) => {
     const k = (key || '').toLowerCase();
@@ -585,7 +587,7 @@ export const printGroupedData = (
       <head>
         <title>&nbsp;</title>
         <style>
-          @page { size: auto; margin: 5mm 6mm; }
+          @page { size: ${pageSizeRule}; margin: 5mm 6mm; }
           body { font-family: 'Helvetica', 'Arial', sans-serif; padding: 12px; color: #000000; }
           .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: ${subtitle ? '12px' : '18px'}; border-bottom: 2px solid #000000; padding-bottom: 10px; }
           .logo { max-height: 48px; object-fit: contain; }
@@ -781,9 +783,10 @@ export const exportGroupedToPDF = async (
   groups: GroupedExportSection[],
   filename: string,
   subtitle?: string,
-  grandTotalFooter?: Record<string, string>
+  grandTotalFooter?: Record<string, string>,
+  orientation?: 'portrait' | 'landscape'
 ) => {
-  const isLandscape = columns.length >= 7;
+  const isLandscape = orientation ? orientation === 'landscape' : false;
   const doc = new jsPDF({
     orientation: isLandscape ? 'landscape' : 'portrait',
     unit: 'mm',
@@ -796,29 +799,29 @@ export const exportGroupedToPDF = async (
 
   try {
     const logoBase64 = await getBase64ImageFromURL('/logo.jpeg');
-    doc.addImage(logoBase64, 'JPEG', marginX, 10, 38, 16);
+    doc.addImage(logoBase64, 'JPEG', marginX, 10, 45, 15);
   } catch (e) {
     console.warn('Could not load logo for PDF', e);
   }
 
   doc.setFontSize(14);
-  doc.setTextColor(50, 50, 50);
+  doc.setTextColor(30, 30, 30);
   doc.setFont('helvetica', 'bold');
-  doc.text(title, rightX, 17, { align: 'right' });
+  doc.text(title, rightX, 18, { align: 'right' });
   
   const dateStr = format(new Date(), "dd 'de' MMMM, yyyy - HH:mm", { locale: es });
   doc.setFontSize(9.5);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 100, 100);
-  doc.text(`Fecha: ${dateStr}`, rightX, 23, { align: 'right' });
+  doc.setTextColor(80, 80, 80);
+  doc.text(`Fecha: ${dateStr}`, rightX, 23.5, { align: 'right' });
 
-  let tableStartY = 33;
+  let tableStartY = 31;
   if (subtitle) {
     doc.setFontSize(8.5);
-    doc.setTextColor(80, 80, 80);
+    doc.setTextColor(70, 70, 70);
     const splitSubtitle = doc.splitTextToSize(`Filtros: ${subtitle}`, pageWidth - (marginX * 2));
-    doc.text(splitSubtitle, marginX, 31);
-    tableStartY = 31 + (splitSubtitle.length * 4) + 3;
+    doc.text(splitSubtitle, marginX, 29);
+    tableStartY = 29 + (splitSubtitle.length * 3.8) + 2.5;
   }
 
   const tableBody: any[] = [];
@@ -829,11 +832,12 @@ export const exportGroupedToPDF = async (
         colSpan: columns.length,
         styles: {
           fontStyle: 'bold',
-          fillColor: [241, 245, 249],
+          fillColor: [240, 243, 246],
           textColor: [15, 23, 42],
           halign: 'left',
-          lineWidth: { top: 0.3, bottom: 0.3, left: 0, right: 0 },
-          lineColor: [51, 65, 85]
+          lineWidth: 0.1,
+          lineColor: [180, 180, 180],
+          cellPadding: { top: 1.8, bottom: 1.8, left: 2.5, right: 2.5 }
         }
       }
     ]);
@@ -856,14 +860,35 @@ export const exportGroupedToPDF = async (
             content: val,
             styles: {
               fontStyle: 'bold',
-              fillColor: [250, 250, 250],
+              fillColor: [248, 250, 252],
               textColor: [15, 23, 42],
-              lineWidth: { top: 0.2, bottom: 0.4, left: 0, right: 0 },
-              lineColor: [51, 65, 85]
+              lineWidth: 0.1,
+              lineColor: [180, 180, 180],
+              cellPadding: { top: 1.4, bottom: 1.4, left: 1.8, right: 1.8 }
             }
           };
         })
       );
+    }
+  });
+
+  const colStyles: Record<number, any> = {};
+  columns.forEach((col, idx) => {
+    const k = (col.dataKey || '').toLowerCase();
+    if (k.includes('fecha')) {
+      colStyles[idx] = { cellWidth: isLandscape ? 22 : 18, halign: 'center' };
+    } else if (k === 'numero' || k === 'nro' || k.includes('doc')) {
+      colStyles[idx] = { cellWidth: isLandscape ? 26 : 22, halign: 'center' };
+    } else if (k.includes('vendedor')) {
+      colStyles[idx] = { cellWidth: isLandscape ? 30 : 25, halign: 'left' };
+    } else if (k.includes('total')) {
+      colStyles[idx] = { cellWidth: isLandscape ? 24 : 20, halign: 'right' };
+    } else if (k.includes('cobrado')) {
+      colStyles[idx] = { cellWidth: isLandscape ? 24 : 20, halign: 'right' };
+    } else if (k.includes('saldo')) {
+      colStyles[idx] = { cellWidth: isLandscape ? 25 : 21, halign: 'right' };
+    } else if (k.includes('estado')) {
+      colStyles[idx] = { cellWidth: isLandscape ? 25 : 21, halign: 'center' };
     }
   });
 
@@ -874,25 +899,38 @@ export const exportGroupedToPDF = async (
     showFoot: grandTotalFooter ? 'lastPage' : 'never',
     startY: tableStartY,
     margin: { left: marginX, right: marginX },
+    tableWidth: pageWidth - (marginX * 2),
+    theme: 'grid',
     styles: {
       font: 'helvetica',
-      fontSize: isLandscape ? 8 : 8.5,
-      cellPadding: isLandscape ? 2 : 2.5,
+      fontSize: isLandscape ? 8 : (columns.length > 7 ? 7.2 : 7.8),
+      cellPadding: { top: 1.2, right: 1.8, bottom: 1.2, left: 1.8 },
       valign: 'middle',
       overflow: 'linebreak',
+      textColor: [30, 30, 30],
+      lineColor: [200, 200, 200],
+      lineWidth: 0.1,
     },
     headStyles: {
-      fillColor: [41, 128, 185],
-      textColor: 255,
+      fillColor: [240, 240, 240],
+      textColor: [0, 0, 0],
       fontStyle: 'bold',
-      halign: 'center',
+      lineColor: [180, 180, 180],
+      lineWidth: 0.1,
+      cellPadding: { top: 1.5, right: 1.8, bottom: 1.5, left: 1.8 },
+    },
+    alternateRowStyles: {
+      fillColor: [252, 252, 252]
     },
     footStyles: {
-      fillColor: [241, 245, 249],
-      textColor: [15, 23, 42],
+      fillColor: [240, 240, 240],
+      textColor: [0, 0, 0],
       fontStyle: 'bold',
-      halign: 'right',
+      lineColor: [180, 180, 180],
+      lineWidth: 0.1,
+      cellPadding: { top: 1.5, right: 1.8, bottom: 1.5, left: 1.8 },
     },
+    columnStyles: colStyles,
     didParseCell: (data) => {
       const colKey = columns[data.column.index]?.dataKey?.toLowerCase() || '';
       if (
