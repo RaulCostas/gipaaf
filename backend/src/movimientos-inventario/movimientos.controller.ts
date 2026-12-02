@@ -33,6 +33,7 @@ export class MovimientosInventarioController {
         @Body() body: {
             motivo?: string;
             observaciones?: string;
+            cantidad?: number;
             reintegrarStock?: boolean;
             cantidadReintegrar?: number;
             motivoReingreso?: string;

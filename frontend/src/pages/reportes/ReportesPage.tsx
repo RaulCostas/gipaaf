@@ -2609,8 +2609,9 @@ const ReportesPage: React.FC = () => {
             const fileName = `kardex_cliente_${selectedKardexCliente?.codigo || 'reporte'}`;
             exportToExcel(exportColumnsKardex, mappedExportDataKardex, fileName, exportFooterKardex);
         } else if (activeTab === 'ventas') {
-            if (!mappedExportDataVentas.length) return;
-            exportToExcel(getExportColumnsVentas(), mappedExportDataVentas, 'ventas_reporte');
+            const ventasExcel = mappedExportDataVentas.filter(v => v.estado !== EstadoNota.ANULADA);
+            if (!ventasExcel.length) return;
+            exportToExcel(getExportColumnsVentas(), ventasExcel, 'ventas_reporte');
         } else if (activeTab === 'ventas-producto') {
             if (!mappedExportDataVentasProducto.length) return;
             exportToExcel(exportColumnsVentasProducto, mappedExportDataVentasProducto, 'ventas_por_producto_reporte', exportFooterVentasProducto);

@@ -46,6 +46,7 @@ export const movimientoService = {
         data: {
             motivo?: string;
             observaciones?: string;
+            cantidad?: number;
             reintegrarStock?: boolean;
             cantidadReintegrar?: number;
             motivoReingreso?: string;

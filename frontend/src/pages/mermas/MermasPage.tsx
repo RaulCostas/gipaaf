@@ -46,13 +46,21 @@ const MermasPage: React.FC = () => {
     // Detalle modal state
     const [selectedMerma, setSelectedMerma] = useState<any | null>(null);
 
+    const isMermaHistoricaDoc = (numeroDocumento?: string | null): boolean => {
+        const doc = (numeroDocumento || '').trim().toUpperCase();
+        return /^MERMA-.+-HIST-/.test(doc);
+    };
+
     // Edit modal state
     const [editingMerma, setEditingMerma] = useState<{
         id: number;
+        numeroDocumento?: string;
+        esHistorica: boolean;
         productName: string;
         productCode?: string;
         sucursalName?: string;
         cantidadActual: number;
+        cantidadEditStr: string;
         unidadMedida: string;
         stockActualInventario: number;
         motivo: string;
@@ -112,6 +120,7 @@ const MermasPage: React.FC = () => {
             id: number;
             motivo: string;
             observaciones: string;
+            cantidad?: number;
             reintegrarStock?: boolean;
             cantidadReintegrar?: number;
             motivoReingreso?: string;
@@ -122,6 +131,8 @@ const MermasPage: React.FC = () => {
             setEditingMerma(null);
             if (variables.reintegrarStock) {
                 toast.success('Producto reintegrado al stock con éxito. Ya está disponible para venta.');
+            } else if (variables.cantidad !== undefined) {
+                toast.success('Cantidad de merma histórica actualizada sin modificar el stock del inventario.');
             } else {
                 toast.success('Merma actualizada con éxito');
             }
@@ -134,10 +145,16 @@ const MermasPage: React.FC = () => {
     const deleteMermaMutation = useMutation({
         mutationFn: (id: number) => movimientoService.delete(id),
         onSuccess: () => {
+            const wasHistorica = deletingMerma ? isMermaHistoricaDoc(deletingMerma.numeroDocumento) : false;
+            const wasDescarte = deletingMerma?.tipo === 'MERMA_DESCARTE';
             queryClient.invalidateQueries({ queryKey: ['movimientos'] });
             queryClient.invalidateQueries({ queryKey: ['inventory'] });
             setDeletingMerma(null);
-            toast.success('Merma eliminada y stock restaurado con éxito');
+            if (wasHistorica || wasDescarte) {
+                toast.success('Registro de merma eliminado sin modificar el stock actual');
+            } else {
+                toast.success('Merma eliminada y stock restaurado con éxito');
+            }
         },
         onError: (err: any) => {
             toast.error(err.response?.data?.message || 'Error al eliminar la merma');
@@ -859,12 +876,16 @@ const MermasPage: React.FC = () => {
                                                     <button
                                                         onClick={() => {
                                                             const cantMerma = Math.abs(Number(m.cantidad) || 0);
+                                                            const esHistorica = isMermaHistoricaDoc(m.numeroDocumento);
                                                             setEditingMerma({
                                                                 id: m.id,
+                                                                numeroDocumento: m.numeroDocumento || '',
+                                                                esHistorica,
                                                                 productName: m.inventario?.producto?.nombre || '',
                                                                 productCode: m.inventario?.producto?.codigo || '',
                                                                 sucursalName: (m.inventario?.sucursal as any)?.nombre || 'Sucursal Principal',
                                                                 cantidadActual: cantMerma,
+                                                                cantidadEditStr: String(cantMerma),
                                                                 unidadMedida: m.inventario?.producto?.unidadMedida || 'u.',
                                                                 stockActualInventario: Number(m.inventario?.stockActual || 0),
                                                                 motivo: m.motivo || 'Vencimiento / Caducidad',
@@ -1154,8 +1175,51 @@ const MermasPage: React.FC = () => {
                             </div>
                         </div>
 
-                        {/* Opción de Reintegrar al Stock para Venta */}
-                        {editingMerma.cantidadActual > 0 ? (
+                        {/* Opción de Edición de Cantidad (Solo Merma Histórica) o Reintegrar al Stock (Merma Operativa) */}
+                        {editingMerma.esHistorica ? (
+                            <div className="p-4 rounded-xl border bg-amber-500/10 border-amber-500/30 space-y-3">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                        <span className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                                            <History className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                                            Corregir Cantidad (Merma Histórica)
+                                        </span>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            Registro histórico <span className="font-mono font-semibold text-foreground">{editingMerma.numeroDocumento}</span>. Al modificar la cantidad solo se actualiza esta merma <strong>sin tocar el stock actual del inventario</strong>.
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-xs font-semibold text-foreground block">
+                                        Nueva cantidad de merma:
+                                    </label>
+                                    <div className="relative">
+                                        <input
+                                            type="number"
+                                            min="0.01"
+                                            step="any"
+                                            value={editingMerma.cantidadEditStr}
+                                            onChange={(e) => setEditingMerma({ ...editingMerma, cantidadEditStr: e.target.value })}
+                                            className={`w-full p-2.5 border rounded-lg bg-background text-base font-bold outline-none focus:ring-2 ${
+                                                !editingMerma.cantidadEditStr || Number(editingMerma.cantidadEditStr) <= 0
+                                                    ? 'border-red-500 ring-2 ring-red-500/30 focus:border-red-500 focus:ring-red-500/30'
+                                                    : 'focus:ring-amber-500/20 focus:border-amber-500'
+                                            }`}
+                                            placeholder="Ej: 3"
+                                        />
+                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+                                            {editingMerma.unidadMedida}
+                                        </span>
+                                    </div>
+                                    {(!editingMerma.cantidadEditStr || Number(editingMerma.cantidadEditStr) <= 0) && (
+                                        <div className="mt-2 p-2.5 rounded-lg bg-red-600 text-white text-xs font-bold flex items-center gap-2 shadow-sm">
+                                            <AlertTriangle className="w-4 h-4 shrink-0 text-white" />
+                                            <span>Debe ingresar una cantidad mayor a 0.</span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        ) : editingMerma.cantidadActual > 0 ? (
                             <div className={`p-4 rounded-xl border transition-all ${
                                 editingMerma.reintegrarStock 
                                     ? 'bg-emerald-500/10 border-emerald-500/30' 
@@ -1274,6 +1338,16 @@ const MermasPage: React.FC = () => {
                                 onChange={(e) => setEditingMerma({ ...editingMerma, motivo: e.target.value })}
                                 className="w-full p-2.5 border rounded-lg bg-background text-sm font-medium outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary cursor-pointer"
                             >
+                                {editingMerma.motivo && ![
+                                    'Vencimiento / Caducidad',
+                                    'Deterioro / Daño físico',
+                                    'Rotura / Avería',
+                                    'Pérdida / Extravío',
+                                    'Defecto de fábrica',
+                                    'Otro'
+                                ].includes(editingMerma.motivo) && (
+                                    <option value={editingMerma.motivo}>{editingMerma.motivo}</option>
+                                )}
                                 <option value="Vencimiento / Caducidad">Vencimiento / Caducidad</option>
                                 <option value="Deterioro / Daño físico">Deterioro / Daño físico</option>
                                 <option value="Rotura / Avería">Rotura / Avería</option>
@@ -1304,6 +1378,16 @@ const MermasPage: React.FC = () => {
                             <button
                                 type="button"
                                 onClick={() => {
+                                    if (editingMerma.esHistorica) {
+                                        const nuevaCant = Number(editingMerma.cantidadEditStr);
+                                        updateMermaMutation.mutate({
+                                            id: editingMerma.id,
+                                            motivo: editingMerma.motivo,
+                                            observaciones: editingMerma.observaciones,
+                                            cantidad: nuevaCant,
+                                        });
+                                        return;
+                                    }
                                     const cantReint = Number(editingMerma.cantidadReintegrarStr);
                                     updateMermaMutation.mutate({
                                         id: editingMerma.id,
@@ -1315,15 +1399,19 @@ const MermasPage: React.FC = () => {
                                     });
                                 }}
                                 disabled={
-                                    updateMermaMutation.isPending || 
-                                    (editingMerma.reintegrarStock && (
+                                    updateMermaMutation.isPending ||
+                                    (editingMerma.esHistorica && (
+                                        !editingMerma.cantidadEditStr ||
+                                        Number(editingMerma.cantidadEditStr) <= 0
+                                    )) ||
+                                    (!editingMerma.esHistorica && editingMerma.reintegrarStock && (
                                         !editingMerma.cantidadReintegrarStr || 
                                         Number(editingMerma.cantidadReintegrarStr) <= 0 || 
                                         Number(editingMerma.cantidadReintegrarStr) > editingMerma.cantidadActual
                                     ))
                                 }
                                 className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm cursor-pointer disabled:opacity-50 ${
-                                    editingMerma.reintegrarStock
+                                    !editingMerma.esHistorica && editingMerma.reintegrarStock
                                         ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                                         : 'bg-primary text-primary-foreground hover:opacity-90'
                                 }`}
@@ -1331,7 +1419,7 @@ const MermasPage: React.FC = () => {
                                 <Check className="w-4 h-4" /> 
                                 {updateMermaMutation.isPending 
                                     ? 'Guardando...' 
-                                    : editingMerma.reintegrarStock 
+                                    : (!editingMerma.esHistorica && editingMerma.reintegrarStock) 
                                         ? `Reintegrar ${editingMerma.cantidadReintegrarStr || '0'} ${editingMerma.unidadMedida} y Guardar`
                                         : 'Guardar Cambios'}
                             </button>
@@ -1372,7 +1460,9 @@ const MermasPage: React.FC = () => {
                         <p className="text-xs text-muted-foreground">
                             {deletingMerma.tipo === 'MERMA_DESCARTE'
                                 ? 'Al confirmar, este registro de merma por devolución será eliminado del historial.'
-                                : 'Al confirmar, el registro de merma será eliminado y la cantidad descontada volverá a sumarse automáticamente al stock disponible del inventario.'}
+                                : isMermaHistoricaDoc(deletingMerma.numeroDocumento)
+                                    ? 'Al confirmar, este registro de merma histórica será eliminado del historial sin modificar el stock actual del inventario.'
+                                    : 'Al confirmar, el registro de merma será eliminado y la cantidad descontada volverá a sumarse automáticamente al stock disponible del inventario.'}
                         </p>
 
                         <div className="flex justify-end space-x-3 pt-4 border-t">
@@ -1389,7 +1479,7 @@ const MermasPage: React.FC = () => {
                                 disabled={deleteMermaMutation.isPending}
                                 className="flex items-center gap-2 px-5 py-2.5 bg-destructive text-destructive-foreground rounded-lg text-sm font-semibold hover:opacity-90 transition-all shadow-sm cursor-pointer disabled:opacity-50"
                             >
-                                <Trash2 className="w-4 h-4" /> {deleteMermaMutation.isPending ? 'Eliminando...' : (deletingMerma.tipo === 'MERMA_DESCARTE' ? 'Eliminar Registro' : 'Eliminar y Revertir Stock')}
+                                <Trash2 className="w-4 h-4" /> {deleteMermaMutation.isPending ? 'Eliminando...' : (deletingMerma.tipo === 'MERMA_DESCARTE' || isMermaHistoricaDoc(deletingMerma.numeroDocumento) ? 'Eliminar Registro' : 'Eliminar y Revertir Stock')}
                             </button>
                         </div>
                     </div>

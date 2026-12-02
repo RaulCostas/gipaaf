@@ -898,8 +898,8 @@ const VentasPage: React.FC = () => {
         return cols;
     };
 
-    const getFormattedData = () => {
-        const sortedAsc = [...filteredventas].sort((a, b) => {
+    const getFormattedData = (sourceList = filteredventas) => {
+        const sortedAsc = [...sourceList].sort((a, b) => {
             const dateA = a.fecha ? (typeof a.fecha === 'string' ? a.fecha.substring(0, 10) : '') : '';
             const dateB = b.fecha ? (typeof b.fecha === 'string' ? b.fecha.substring(0, 10) : '') : '';
             if (dateA !== dateB) return dateA.localeCompare(dateB);
@@ -952,8 +952,8 @@ const VentasPage: React.FC = () => {
         });
     };
 
-    const getTotalsFooter = () => {
-        const totalSum = filteredventas.reduce((acc, s) => acc + (Number(s.total) || 0), 0);
+    const getTotalsFooter = (sourceList = filteredventas) => {
+        const totalSum = sourceList.reduce((acc, s) => acc + (Number(s.total) || 0), 0);
         return {
             fechaFormatted: 'TOTALES (Bs.)',
             numero: '',
@@ -1021,11 +1021,12 @@ const VentasPage: React.FC = () => {
     };
 
     const handleExportExcel = () => {
-        if (!filteredventas.length) {
-            toast.error('No hay ventas para exportar');
+        const ventasActivas = filteredventas.filter(s => s.estado !== EstadoNota.ANULADA);
+        if (!ventasActivas.length) {
+            toast.error('No hay ventas válidas para exportar');
             return;
         }
-        exportToExcel(getExcelColumns(), getFormattedData(), 'ventas_reporte', getTotalsFooter());
+        exportToExcel(getExcelColumns(), getFormattedData(ventasActivas), 'ventas_reporte', getTotalsFooter(ventasActivas));
     };
 
     const hasActiveFilters = selectedVendedores.length > 0 || !!fechaDesde || !!fechaHasta || !!search;

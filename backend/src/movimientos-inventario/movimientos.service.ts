@@ -564,11 +564,17 @@ export class MovimientosInventarioService implements OnModuleInit {
         return this.repo.save(this.repo.create(data));
     }
 
+    private isMermaHistorica(mov: MovimientoInventario): boolean {
+        const doc = (mov.numeroDocumento || '').trim().toUpperCase();
+        return mov.tipo === 'MERMA' && /^MERMA-.+-HIST-/.test(doc);
+    }
+
     async update(
         id: number,
         data: {
             motivo?: string;
             observaciones?: string;
+            cantidad?: number;
             reintegrarStock?: boolean;
             cantidadReintegrar?: number;
             motivoReingreso?: string;
@@ -584,10 +590,30 @@ export class MovimientosInventarioService implements OnModuleInit {
                 throw new NotFoundException('Movimiento no encontrado');
             }
 
+            const esHistorica = this.isMermaHistorica(mov);
+
             if (data.motivo !== undefined) mov.motivo = data.motivo;
             if (data.observaciones !== undefined) mov.observaciones = data.observaciones;
 
+            if (data.cantidad !== undefined) {
+                if (!esHistorica) {
+                    throw new BadRequestException(
+                        'Solo se permite corregir directamente la cantidad en mermas históricas (MERMA-*-HIST-*).',
+                    );
+                }
+                const nuevaCant = Number(data.cantidad);
+                if (isNaN(nuevaCant) || nuevaCant <= 0) {
+                    throw new BadRequestException('La cantidad de merma debe ser un valor numérico mayor a 0.');
+                }
+                mov.cantidad = -Math.abs(nuevaCant);
+            }
+
             if (data.reintegrarStock) {
+                if (esHistorica) {
+                    throw new BadRequestException(
+                        'Las mermas históricas no afectan el inventario actual y no pueden reintegrarse al stock.',
+                    );
+                }
                 const cantMermaActual = Math.abs(Number(mov.cantidad) || 0);
                 if (cantMermaActual <= 0) {
                     throw new BadRequestException('Esta merma ya no cuenta con unidades disponibles para reintegrar.');
@@ -660,8 +686,8 @@ export class MovimientosInventarioService implements OnModuleInit {
             throw new NotFoundException('Movimiento no encontrado');
         }
 
-        // Si es una MERMA, restaurar el stock al inventario y a los lotes
-        if (mov.tipo === 'MERMA' && mov.inventario) {
+        // Si es una MERMA operativa (NO histórica), restaurar el stock al inventario y a los lotes
+        if (mov.tipo === 'MERMA' && mov.inventario && !this.isMermaHistorica(mov)) {
             const cantRevertir = Math.abs(Number(mov.cantidad) || 0);
             if (cantRevertir > 0) {
                 mov.inventario.stockActual = Number(mov.inventario.stockActual || 0) + cantRevertir;
