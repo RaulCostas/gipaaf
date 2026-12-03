@@ -2583,8 +2583,9 @@ const ReportesPage: React.FC = () => {
             const fileName = `kardex_cliente_${selectedKardexCliente?.codigo || 'reporte'}`;
             exportToPDF('KARDEX INDIVIDUAL DE CLIENTE', exportColumnsKardex, mappedExportDataKardex, fileName, getKardexSubtitle(), exportFooterKardex);
         } else if (activeTab === 'ventas') {
-            if (!mappedExportDataVentas.length) return;
-            exportToPDF('Reporte de Ventas Realizadas', getExportColumnsVentas(), mappedExportDataVentas, 'ventas_reporte', getFiltersTextVentas());
+            const ventasPdf = mappedExportDataVentas.filter(v => v.estado !== EstadoNota.ANULADA);
+            if (!ventasPdf.length) return;
+            exportToPDF('Reporte de Ventas Realizadas', getExportColumnsVentas(), ventasPdf, 'ventas_reporte', getFiltersTextVentas());
         } else if (activeTab === 'ventas-producto') {
             if (!mappedExportDataVentasProducto.length) return;
             exportToPDF('Reporte de Ventas por Producto', exportColumnsVentasProducto, mappedExportDataVentasProducto, 'ventas_por_producto_reporte', getFiltersTextVentasProducto(), exportFooterVentasProducto, 'landscape');

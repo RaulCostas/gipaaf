@@ -1013,11 +1013,12 @@ const VentasPage: React.FC = () => {
     };
 
     const handleExportPDF = () => {
-        if (!filteredventas.length) {
-            toast.error('No hay ventas para exportar');
+        const ventasActivas = filteredventas.filter(s => s.estado !== EstadoNota.ANULADA);
+        if (!ventasActivas.length) {
+            toast.error('No hay ventas válidas para exportar');
             return;
         }
-        exportToPDF('Reporte de Ventas', getExportColumns(), getFormattedData(), 'ventas_reporte', getFiltersText(), getTotalsFooter(), 'portrait');
+        exportToPDF('Reporte de Ventas', getExportColumns(), getFormattedData(ventasActivas), 'ventas_reporte', getFiltersText(), getTotalsFooter(ventasActivas), 'portrait');
     };
 
     const handleExportExcel = () => {

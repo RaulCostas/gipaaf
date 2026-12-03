@@ -602,10 +602,19 @@ export class NotasService implements OnModuleInit {
                             }
                             const costoUnitarioFinal = Number((precioUnitarioBob * factorIncremento).toFixed(2));
                             if (det.producto?.id) {
-                                await manager.update(Lote, { notaIngreso: { id: nota.id }, producto: { id: det.producto.id } }, {
-                                    costoUnitario: costoUnitarioFinal,
-                                    ...(det.fechaVencimiento ? { fechaVencimiento: det.fechaVencimiento } : {})
-                                });
+                                if (det.fechaVencimiento) {
+                                    await manager.update(Lote, { notaIngreso: { id: nota.id }, producto: { id: det.producto.id } }, {
+                                        fechaVencimiento: det.fechaVencimiento
+                                    });
+                                }
+                                await this.propagateCompraCostToDerivedRecords(
+                                    manager,
+                                    nota,
+                                    det.producto.id,
+                                    costoUnitarioFinal,
+                                    targetSucursal?.id || nota.sucursal?.id,
+                                    data.fecha || nota.fecha || new Date(),
+                                );
                             }
                         }
 
@@ -886,7 +895,7 @@ export class NotasService implements OnModuleInit {
 
                                 if (inv) {
                                     inv.stockActual = Number(inv.stockActual) + diff;
-                                    if (det.precioUnitario) {
+                                    if (det.precioUnitario !== undefined && det.precioUnitario !== null) {
                                         inv.precioCompra = costoUnitarioFinal;
                                     }
                                     await manager.save(inv);
@@ -907,7 +916,7 @@ export class NotasService implements OnModuleInit {
 
                                 if (inv) {
                                     inv.stockActual = Number(inv.stockActual) + Number(det.cantidad);
-                                    if (det.precioUnitario) {
+                                    if (det.precioUnitario !== undefined && det.precioUnitario !== null) {
                                         inv.precioCompra = costoUnitarioFinal;
                                     }
                                     await manager.save(inv);
@@ -923,13 +932,6 @@ export class NotasService implements OnModuleInit {
                                     });
                                     await manager.save(nuevoInv);
                                 }
-                            }
-
-                            if (det.producto?.id) {
-                                await manager.update(Producto, det.producto.id, {
-                                    precioCompra: costoUnitarioFinal,
-                                    fechaUltimaCompra: data.fecha || nota.fecha || new Date()
-                                });
                             }
 
                             const finalInv = inv || (targetSucursal && det.producto ? await manager.findOne(Inventario, { 
@@ -952,6 +954,17 @@ export class NotasService implements OnModuleInit {
                                     creadoEn: data.fecha ? new Date(data.fecha + 'T12:00:00') : (nota.fecha ? new Date(nota.fecha + 'T12:00:00') : new Date()),
                                 });
                                 await manager.save(mov);
+                            }
+
+                            if (det.producto?.id) {
+                                await this.propagateCompraCostToDerivedRecords(
+                                    manager,
+                                    nota,
+                                    det.producto.id,
+                                    costoUnitarioFinal,
+                                    targetSucursal?.id || nota.sucursal?.id,
+                                    data.fecha || nota.fecha || new Date(),
+                                );
                             }
                         }
                     } else if (nota.tipo === TipoNota.VENTA) {
@@ -2118,99 +2131,192 @@ export class NotasService implements OnModuleInit {
 
                 const nuevoPrecioCompra = Number((precioUnitarioBob * factorIncremento).toFixed(2));
 
-                // 1. Actualizar tabla productos
-                await manager.update(Producto, det.producto.id, {
-                    precioCompra: nuevoPrecioCompra,
-                    fechaUltimaCompra: fecha || nota.fecha || new Date(),
-                });
-
-                // 2. Actualizar inventario de la sucursal (si existe)
-                if (sucursalId) {
-                    const inv = await manager.findOne(Inventario, {
-                        where: {
-                            producto: { id: det.producto.id },
-                            sucursal: { id: sucursalId }
-                        }
-                    });
-                    if (inv) {
-                        inv.precioCompra = nuevoPrecioCompra;
-                        await manager.save(inv);
-                    }
-                }
-
-                // 3. Actualizar costo unitario de los lotes creados por esta nota
-                const lotes = await manager.find(Lote, {
-                    where: {
-                        notaIngreso: { id: nota.id },
-                        producto: { id: det.producto.id },
-                    }
-                });
-                for (const lote of lotes) {
-                    lote.costoUnitario = nuevoPrecioCompra;
-                    await manager.save(lote);
-
-                    // Propagar a lotes en otras sucursales que tengan el mismo número de lote
-                    if (lote.numeroLote) {
-                        await manager.createQueryBuilder()
-                            .update(Lote)
-                            .set({ costoUnitario: nuevoPrecioCompra })
-                            .where('"productoId" = :prodId AND "numeroLote" = :numLote', {
-                                prodId: det.producto.id,
-                                numLote: lote.numeroLote
-                            })
-                            .execute();
-                    }
-                }
-
-                // Propagar a lotes creados por traspasos derivados de esta compra
-                const traspasosRelacionados = await manager.createQueryBuilder(DetalleTraspaso, 'dt')
-                    .leftJoinAndSelect('dt.traspaso', 't')
-                    .where('dt.productoId = :prodId AND (dt.numeroLote LIKE :likeNota OR dt.lotesDetalle LIKE :likeNota)', {
-                        prodId: det.producto.id,
-                        likeNota: `%${nota.numero}%`
-                    })
-                    .getMany();
-
-                for (const dt of traspasosRelacionados) {
-                    const destId = dt.traspaso?.sucursalDestino?.id || (dt.traspaso as any)?.sucursalDestinoId;
-                    if (destId) {
-                        const traspLoteCode = `TRASP-${dt.traspaso.codigo}`;
-                        await manager.createQueryBuilder()
-                            .update(Lote)
-                            .set({ costoUnitario: nuevoPrecioCompra })
-                            .where('"productoId" = :prodId AND "sucursalId" = :destId AND "numeroLote" = :traspCode', {
-                                prodId: det.producto.id,
-                                destId,
-                                traspCode: traspLoteCode
-                            })
-                            .execute();
-
-                        const invDest = await manager.findOne(Inventario, {
-                            where: { producto: { id: det.producto.id }, sucursal: { id: destId } }
-                        });
-                        if (invDest) {
-                            invDest.precioCompra = nuevoPrecioCompra;
-                            await manager.save(invDest);
-                        }
-                    }
-                }
-
-                // 4. Actualizar MovimientoInventario de la compra
-                const movsCompra = await manager.find(MovimientoInventario, {
-                    where: {
-                        numeroDocumento: nota.numero,
-                    },
-                    relations: ['inventario', 'inventario.producto']
-                });
-                for (const mov of movsCompra) {
-                    if (mov.inventario?.producto?.id === det.producto.id) {
-                        mov.costoUnitario = nuevoPrecioCompra;
-                        await manager.save(mov);
-                    }
-                }
+                await this.propagateCompraCostToDerivedRecords(
+                    manager,
+                    nota,
+                    det.producto.id,
+                    nuevoPrecioCompra,
+                    sucursalId,
+                    fecha || nota.fecha || new Date(),
+                );
             }
 
             return costoImp;
         });
+    }
+
+    /**
+     * Propaga el costo unitario actualizado de una compra (por edición o costo de importación)
+     * hacia el producto, inventario origen, lotes origen y derivados, inventarios de sucursales
+     * destino por traspaso, movimientos de compra, traspasos (salida/entrada) y ventas derivadas.
+     */
+    private async propagateCompraCostToDerivedRecords(
+        manager: EntityManager,
+        nota: Nota,
+        productoId: number,
+        nuevoPrecioCompra: number,
+        sucursalOrigenId?: number | null,
+        fechaRef?: Date | string,
+    ): Promise<void> {
+        // 1. Actualizar precioCompra en tabla productos
+        await manager.update(Producto, productoId, {
+            precioCompra: nuevoPrecioCompra,
+            fechaUltimaCompra: fechaRef || nota.fecha || new Date(),
+        });
+
+        // 2. Actualizar precioCompra en inventario de sucursal origen
+        if (sucursalOrigenId) {
+            const invOrigen = await manager.findOne(Inventario, {
+                where: { producto: { id: productoId }, sucursal: { id: sucursalOrigenId } },
+            });
+            if (invOrigen) {
+                invOrigen.precioCompra = nuevoPrecioCompra;
+                await manager.save(invOrigen);
+            }
+        }
+
+        // 3. Actualizar lotes de la compra y recolectar todos los lotes/números de lote afectados
+        const affectedLoteIds = new Set<number>();
+        const originNumeroLotes = new Set<string>();
+
+        const lotesOrigen = await manager.find(Lote, {
+            where: { notaIngreso: { id: nota.id }, producto: { id: productoId } },
+        });
+        for (const lote of lotesOrigen) {
+            lote.costoUnitario = nuevoPrecioCompra;
+            await manager.save(lote);
+            affectedLoteIds.add(lote.id);
+            if (lote.numeroLote) {
+                originNumeroLotes.add(lote.numeroLote);
+            }
+        }
+
+        // Propagar a lotes en otras sucursales que comparten el mismo numeroLote
+        for (const numLote of originNumeroLotes) {
+            const lotesHermanos = await manager.find(Lote, {
+                where: { producto: { id: productoId }, numeroLote: numLote },
+            });
+            for (const lh of lotesHermanos) {
+                if (Number(lh.costoUnitario) !== nuevoPrecioCompra) {
+                    lh.costoUnitario = nuevoPrecioCompra;
+                    await manager.save(lh);
+                }
+                affectedLoteIds.add(lh.id);
+            }
+        }
+
+        // 4. Buscar traspasos derivados de esta compra (por número de nota o número de lote)
+        const dtQb = manager.createQueryBuilder(DetalleTraspaso, 'dt')
+            .leftJoinAndSelect('dt.traspaso', 't')
+            .leftJoinAndSelect('t.sucursalDestino', 'sucDest')
+            .where('dt.productoId = :prodId', { prodId: productoId });
+
+        const likePatterns = new Set<string>();
+        if (nota.numero) likePatterns.add(nota.numero);
+        originNumeroLotes.forEach(nl => likePatterns.add(nl));
+
+        if (likePatterns.size > 0) {
+            const clauses: string[] = [];
+            const params: Record<string, any> = {};
+            let idx = 0;
+            for (const pat of likePatterns) {
+                const key = `pat_${idx++}`;
+                clauses.push(`dt.numeroLote LIKE :${key} OR dt.lotesDetalle LIKE :${key}`);
+                params[key] = `%${pat}%`;
+            }
+            dtQb.andWhere(`(${clauses.join(' OR ')})`, params);
+        } else {
+            dtQb.andWhere('1 = 0');
+        }
+
+        const traspasosRelacionados = await dtQb.getMany();
+        const traspasoCodigos = new Set<string>();
+
+        for (const dt of traspasosRelacionados) {
+            const traspasoCodigo = dt.traspaso?.codigo;
+            const destId = dt.traspaso?.sucursalDestino?.id || (dt.traspaso as any)?.sucursalDestinoId;
+            if (traspasoCodigo) {
+                traspasoCodigos.add(traspasoCodigo);
+            }
+            if (destId && traspasoCodigo) {
+                const traspLoteCode = `TRASP-${traspasoCodigo}`;
+                const lotesTrasp = await manager.find(Lote, {
+                    where: { producto: { id: productoId }, sucursal: { id: destId }, numeroLote: traspLoteCode },
+                });
+                for (const lt of lotesTrasp) {
+                    lt.costoUnitario = nuevoPrecioCompra;
+                    await manager.save(lt);
+                    affectedLoteIds.add(lt.id);
+                }
+
+                const invDest = await manager.findOne(Inventario, {
+                    where: { producto: { id: productoId }, sucursal: { id: destId } },
+                });
+                if (invDest) {
+                    invDest.precioCompra = nuevoPrecioCompra;
+                    await manager.save(invDest);
+                }
+            }
+        }
+
+        // Obtener todos los IDs de inventario de este producto (en todas las sucursales)
+        const invsProducto = await manager.find(Inventario, {
+            where: { producto: { id: productoId } },
+            select: ['id'],
+        });
+        const invIds = invsProducto.map(i => i.id);
+
+        if (invIds.length === 0) return;
+
+        // 5. Actualizar MovimientoInventario de la COMPRA
+        if (nota.numero) {
+            await manager.createQueryBuilder()
+                .update(MovimientoInventario)
+                .set({ costoUnitario: nuevoPrecioCompra })
+                .where('"numeroDocumento" = :doc AND tipo = :tipo AND "inventarioId" IN (:...invIds)', {
+                    doc: nota.numero,
+                    tipo: 'COMPRA',
+                    invIds,
+                })
+                .execute();
+        }
+
+        // 6. Actualizar MovimientoInventario de TRASPASOS derivados (TRASPASO_SALIDA y TRASPASO_ENTRADA)
+        if (traspasoCodigos.size > 0) {
+            await manager.createQueryBuilder()
+                .update(MovimientoInventario)
+                .set({ costoUnitario: nuevoPrecioCompra })
+                .where('"numeroDocumento" IN (:...codigos) AND tipo IN (:...tipos) AND "inventarioId" IN (:...invIds)', {
+                    codigos: Array.from(traspasoCodigos),
+                    tipos: ['TRASPASO_SALIDA', 'TRASPASO_ENTRADA'],
+                    invIds,
+                })
+                .execute();
+        }
+
+        // 7. Actualizar MovimientoInventario de VENTAS cuyas salidas consumieron los lotes afectados
+        if (affectedLoteIds.size > 0) {
+            const ventasRows = await manager.createQueryBuilder(MovimientoLote, 'ml')
+                .innerJoin('ml.detalleNota', 'dn')
+                .innerJoin('dn.nota', 'n')
+                .select('DISTINCT n.numero', 'numero')
+                .where('ml."loteId" IN (:...loteIds)', { loteIds: Array.from(affectedLoteIds) })
+                .andWhere('n.tipo = :tipoVenta', { tipoVenta: TipoNota.VENTA })
+                .andWhere('n.numero IS NOT NULL')
+                .getRawMany();
+
+            const ventaNumeros = ventasRows.map(r => r.numero).filter(Boolean);
+            if (ventaNumeros.length > 0) {
+                await manager.createQueryBuilder()
+                    .update(MovimientoInventario)
+                    .set({ costoUnitario: nuevoPrecioCompra })
+                    .where('"numeroDocumento" IN (:...ventaNums) AND tipo = :tipoVenta AND "inventarioId" IN (:...invIds)', {
+                        ventaNums: ventaNumeros,
+                        tipoVenta: 'VENTA',
+                        invIds,
+                    })
+                    .execute();
+            }
+        }
     }
 }
