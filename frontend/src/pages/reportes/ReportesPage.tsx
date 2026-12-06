@@ -1619,6 +1619,8 @@ const ReportesPage: React.FC = () => {
             formaPago: string;
             cantidad: number;
             precioVenta: number;
+            precioUnitarioLista: number;
+            tieneDescuento: boolean;
             precioCompra: number;
             gananciaUnitaria: number;
             gananciaTotal: number;
@@ -1648,6 +1650,13 @@ const ReportesPage: React.FC = () => {
             const fecha = v.fecha ? v.fecha.split('T')[0] : '';
             const fechaFormatted = fecha ? fecha.split('-').reverse().join('/') : '-';
 
+            // Factor de descuento global de la venta (si existiera descuento general / promoción sobre la nota)
+            const notaSubtotal = Number(v.subtotal) || 0;
+            const notaTotal = Number(v.total) || 0;
+            const factorDescuentoGlobal = (notaSubtotal > 0 && notaTotal >= 0 && notaTotal < notaSubtotal)
+                ? (notaTotal / notaSubtotal)
+                : 1;
+
             (v.detalles || []).forEach((det: any, idx: number) => {
                 const prodId = det.producto?.id || det.productoId;
                 const fullProd = productsMap.get(prodId) || det.producto;
@@ -1664,7 +1673,23 @@ const ReportesPage: React.FC = () => {
                 const productoNombre = fullProd?.nombre || det.producto?.nombre || 'Producto no especificado';
                 const productoCodigo = fullProd?.codigo || det.producto?.codigo || '-';
                 const cantidad = Number(det.cantidad || 0);
-                const precioVenta = Number(det.precioUnitario || 0);
+                const precioUnitarioLista = Number(det.precioUnitario || 0);
+                const descItemPorc = Number(det.descuentoPorcentaje || 0);
+                const hasItemFijo = Boolean(det.aplicaDescuentoFijo);
+
+                // Subtotal neto del ítem aplicando descuentos por ítem (descuentoPorcentaje y 3% fijo si aplica)
+                let subtotalTrasDescItem = Number(det.subtotal);
+                if ((isNaN(subtotalTrasDescItem) || subtotalTrasDescItem === 0) && cantidad > 0 && precioUnitarioLista > 0) {
+                    let sub = cantidad * precioUnitarioLista;
+                    if (descItemPorc > 0) sub = sub * (1 - descItemPorc / 100);
+                    if (hasItemFijo) sub = sub * 0.97;
+                    subtotalTrasDescItem = sub;
+                }
+
+                // Aplicar también descuento global de la nota (si existe) para que la suma concuerde con el total cobrado
+                const subtotalVenta = subtotalTrasDescItem * factorDescuentoGlobal;
+                const precioVenta = cantidad > 0 ? (subtotalVenta / cantidad) : precioUnitarioLista;
+                const tieneDescuento = Math.abs(precioUnitarioLista - precioVenta) > 0.005;
 
                 // Costeo PEPS (FIFO) vinculado al costo de compra específico de cada lote ingresado
                 let precioCompra = 0;
@@ -1697,8 +1722,7 @@ const ReportesPage: React.FC = () => {
                 }
 
                 const gananciaUnitaria = precioVenta - precioCompra;
-                const gananciaTotal = (precioVenta * cantidad) - subtotalCosto;
-                const subtotalVenta = Number(det.subtotal) || (precioVenta * cantidad);
+                const gananciaTotal = subtotalVenta - subtotalCosto;
 
                 if (ventaProdSearchTerm.trim()) {
                     const term = ventaProdSearchTerm.toLowerCase();
@@ -1730,6 +1754,8 @@ const ReportesPage: React.FC = () => {
                     formaPago,
                     cantidad,
                     precioVenta,
+                    precioUnitarioLista,
+                    tieneDescuento,
                     precioCompra,
                     gananciaUnitaria,
                     gananciaTotal,
@@ -1793,8 +1819,9 @@ const ReportesPage: React.FC = () => {
         { header: 'Producto', dataKey: 'productoDisplay' },
         { header: 'Forma', dataKey: 'formaPago' },
         { header: 'Cant.', dataKey: 'cantidad' },
-        { header: 'Precio Venta (Bs.)', dataKey: 'precioVentaFormatted' },
-        { header: 'Precio Compra (Bs.)', dataKey: 'precioCompraFormatted' },
+        { header: 'P/U Venta (Bs.)', dataKey: 'precioVentaFormatted' },
+        { header: 'Precio Venta Total (Bs.)', dataKey: 'precioVentaTotalFormatted' },
+        { header: 'P/U Compra (Bs.)', dataKey: 'precioCompraFormatted' },
         { header: 'Ganancia Unit. (Bs.)', dataKey: 'gananciaFormatted' },
         { header: 'Ganancia Total (Bs.)', dataKey: 'gananciaTotalFormatted' }
     ];
@@ -1811,6 +1838,7 @@ const ReportesPage: React.FC = () => {
             formaPago: item.formaPago,
             cantidad: item.cantidad,
             precioVentaFormatted: formatCurrencyAmount(item.precioVenta),
+            precioVentaTotalFormatted: formatCurrencyAmount(item.subtotalVenta),
             precioCompraFormatted: formatCurrencyAmount(item.precioCompra),
             gananciaFormatted: formatCurrencyAmount(item.gananciaUnitaria),
             gananciaTotalFormatted: formatCurrencyAmount(item.gananciaTotal)
@@ -1829,6 +1857,7 @@ const ReportesPage: React.FC = () => {
             formaPago: '',
             cantidad: String(totalesVentasPorProducto.totalCantidad),
             precioVentaFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalPrecioVentaUnitario),
+            precioVentaTotalFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalVenta),
             precioCompraFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalPrecioCompraUnitario),
             gananciaFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalGananciaUnitaria),
             gananciaTotalFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalGanancia)
@@ -4279,21 +4308,22 @@ const ReportesPage: React.FC = () => {
                                         <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Producto</th>
                                         <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Forma</th>
                                         <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Cant.</th>
-                                        <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">Precio Venta</th>
-                                        <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">Precio Compra</th>
+                                        <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">P/U Venta</th>
+                                        <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">Precio Venta Total</th>
+                                        <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">P/U Compra</th>
                                         <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">Ganancia</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y">
                                     {loadingVentas || loadingProducts ? (
                                         <tr>
-                                            <td colSpan={13} className="p-8 text-center text-muted-foreground animate-pulse text-sm">
+                                            <td colSpan={14} className="p-8 text-center text-muted-foreground animate-pulse text-sm">
                                                 Cargando reporte de ventas por producto...
                                             </td>
                                         </tr>
                                     ) : paginatedVentasPorProducto.length === 0 ? (
                                         <tr>
-                                            <td colSpan={13} className="p-8 text-center text-muted-foreground text-sm">
+                                            <td colSpan={14} className="p-8 text-center text-muted-foreground text-sm">
                                                 No se encontraron ventas registradas para los filtros seleccionados.
                                             </td>
                                         </tr>
@@ -4359,7 +4389,15 @@ const ReportesPage: React.FC = () => {
                                                         {item.cantidad}
                                                     </td>
                                                     <td className="p-3.5 text-xs font-mono font-semibold text-right text-foreground">
-                                                        {formatCurrency(item.precioVenta)}
+                                                        <div>{formatCurrency(item.precioVenta)}</div>
+                                                        {item.tieneDescuento && (
+                                                            <div className="text-[10px] text-amber-600 dark:text-amber-400 font-normal" title="Precio unitario de lista antes de descuentos">
+                                                                Lista: {formatCurrency(item.precioUnitarioLista)}
+                                                            </div>
+                                                        )}
+                                                    </td>
+                                                    <td className="p-3.5 text-xs font-mono font-bold text-right text-primary">
+                                                        {formatCurrency(item.subtotalVenta)}
                                                     </td>
                                                     <td className="p-3.5 text-xs font-mono text-right text-muted-foreground">
                                                         {formatCurrency(item.precioCompra)}
@@ -4389,6 +4427,9 @@ const ReportesPage: React.FC = () => {
                                             </td>
                                             <td className="p-3.5 text-right font-mono font-black text-foreground">
                                                 {formatCurrency(totalesVentasPorProducto.totalPrecioVentaUnitario)}
+                                            </td>
+                                            <td className="p-3.5 text-right font-mono font-black text-primary">
+                                                {formatCurrency(totalesVentasPorProducto.totalVenta)}
                                             </td>
                                             <td className="p-3.5 text-right font-mono font-black text-muted-foreground">
                                                 {formatCurrency(totalesVentasPorProducto.totalPrecioCompraUnitario)}

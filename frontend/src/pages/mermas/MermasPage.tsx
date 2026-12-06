@@ -14,7 +14,7 @@ import {
     AlertOctagon, Search, Filter, Printer, FileText, FileSpreadsheet, 
     X, ChevronLeft, ChevronRight, Check, Tag, Layers, Calendar, 
     DollarSign, Package, Eye, Plus, History, Edit, Trash2, AlertTriangle,
-    RotateCcw, CheckCircle2
+    RotateCcw, CheckCircle2, List, Table2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { exportToPDF, exportToExcel, printData } from '../../utils/exportUtils';
@@ -40,6 +40,7 @@ const MermasPage: React.FC = () => {
     const [fechaDesde, setFechaDesde] = useState('');
     const [fechaHasta, setFechaHasta] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
+    const [viewMode, setViewMode] = useState<'detalle' | 'consolidado'>('detalle');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
 
@@ -350,6 +351,121 @@ const MermasPage: React.FC = () => {
         return filtered.sort((a, b) => new Date(b.creadoEn).getTime() - new Date(a.creadoEn).getTime());
     }, [mermasData, searchTerm, selectedProducto, selectedCiudad, selectedSucursal, selectedLinea, selectedMarca, selectedGrupo, selectedMotivo, fechaDesde, fechaHasta, marcas, lineas]);
 
+    // Clasificación canónica de motivos para la vista consolidada (columnas pivote)
+    const MOTIVO_COLUMNS = [
+        { key: 'mh', label: 'MH (Histórica)' },
+        { key: 'vencimiento', label: 'Vencimiento' },
+        { key: 'deterioro', label: 'Deterioro / Daño' },
+        { key: 'rotura', label: 'Rotura / Avería' },
+        { key: 'perdida', label: 'Pérdida / Extravío' },
+        { key: 'defecto', label: 'Defecto Fábrica' },
+        { key: 'devolucion', label: 'Devolución' },
+        { key: 'otro', label: 'Otro' },
+    ] as const;
+
+    const getMotivoCategoryKey = (m: MovimientoInventario): string => {
+        if (isMermaHistoricaDoc(m.numeroDocumento)) return 'mh';
+        const mot = (m.motivo || '').trim().toLowerCase();
+        if (mot === 'mh' || mot.includes('histórica') || mot.includes('historica')) return 'mh';
+        if (m.tipo === 'MERMA_DESCARTE' || mot.includes('devoluc')) return 'devolucion';
+        if (mot.includes('venc') || mot.includes('caduc')) return 'vencimiento';
+        if (mot.includes('deterioro') || mot.includes('daño') || mot.includes('dano')) return 'deterioro';
+        if (mot.includes('rotura') || mot.includes('aver')) return 'rotura';
+        if (mot.includes('pérdida') || mot.includes('perdida') || mot.includes('extrav')) return 'perdida';
+        if (mot.includes('defecto')) return 'defecto';
+        return 'otro';
+    };
+
+    // Consolidado por Producto (y Sucursal si no se filtró una sucursal específica) con motivos divididos en columnas
+    const { consolidatedMermas, activeMotivoColumns, consolidatedTotals } = useMemo(() => {
+        type ConsolidatedRow = {
+            key: string;
+            productoId: number;
+            codigo: string;
+            productoNombre: string;
+            unidadMedida: string;
+            marcaNombre: string;
+            lineaNombre: string;
+            sucursalNombre: string;
+            ciudadNombre: string;
+            porMotivo: Record<string, number>;
+            totalCantidad: number;
+            totalCosto: number;
+            costoUnitario: number;
+            registrosCount: number;
+        };
+
+        const map = new Map<string, ConsolidatedRow>();
+        const motivoTotals: Record<string, number> = {};
+
+        filteredMermas.forEach(m => {
+            const cant = Math.abs(Number(m.cantidad) || 0);
+            if (cant <= 0) return;
+
+            const prod = m.inventario?.producto;
+            const suc = m.inventario?.sucursal as any;
+            const prodId = prod?.id || 0;
+            const sucId = suc?.id || suc?.sucursalId || 0;
+            const groupKey = selectedSucursal ? `${prodId}` : `${prodId}_${sucId}`;
+
+            const motivoKey = getMotivoCategoryKey(m);
+            const costo = getCostoUnitario(m);
+
+            if (!map.has(groupKey)) {
+                map.set(groupKey, {
+                    key: groupKey,
+                    productoId: prodId,
+                    codigo: prod?.codigo || '-',
+                    productoNombre: prod?.nombre || 'Sin nombre',
+                    unidadMedida: prod?.unidadMedida || 'u.',
+                    marcaNombre: getMarcaNombre(prod),
+                    lineaNombre: getLineaNombre(prod),
+                    sucursalNombre: suc?.nombre || 'Sucursal Principal',
+                    ciudadNombre: suc?.ciudad?.nombre || '-',
+                    porMotivo: {},
+                    totalCantidad: 0,
+                    totalCosto: 0,
+                    costoUnitario: costo,
+                    registrosCount: 0,
+                });
+            }
+
+            const row = map.get(groupKey)!;
+            row.porMotivo[motivoKey] = (row.porMotivo[motivoKey] || 0) + cant;
+            row.totalCantidad += cant;
+            row.totalCosto += cant * costo;
+            row.registrosCount += 1;
+
+            motivoTotals[motivoKey] = (motivoTotals[motivoKey] || 0) + cant;
+        });
+
+        const rows = Array.from(map.values())
+            .map(r => ({
+                ...r,
+                costoUnitario: r.totalCantidad > 0 ? (r.totalCosto / r.totalCantidad) : r.costoUnitario,
+            }))
+            .sort((a, b) => {
+                const cmpName = a.productoNombre.localeCompare(b.productoNombre, 'es', { sensitivity: 'base', numeric: true });
+                if (cmpName !== 0) return cmpName;
+                return a.codigo.localeCompare(b.codigo, 'es', { sensitivity: 'base', numeric: true });
+            });
+
+        const activeCols = MOTIVO_COLUMNS.filter(c => (motivoTotals[c.key] || 0) > 0);
+        const totalCantidad = rows.reduce((acc, r) => acc + r.totalCantidad, 0);
+        const totalCosto = rows.reduce((acc, r) => acc + r.totalCosto, 0);
+
+        return {
+            consolidatedMermas: rows,
+            activeMotivoColumns: activeCols,
+            consolidatedTotals: {
+                porMotivo: motivoTotals,
+                totalCantidad,
+                totalCosto,
+                totalProductos: rows.length,
+            },
+        };
+    }, [filteredMermas, selectedSucursal, marcas, lineas]);
+
     // Resumen KPIs
     const totals = useMemo(() => {
         let totalUnidades = 0;
@@ -452,37 +568,116 @@ const MermasPage: React.FC = () => {
         if (selectedMotivo !== 'all') {
             texts.push(`Motivo: ${selectedMotivo}`);
         }
-        if (fechaDesde) texts.push(`Desde: ${fechaDesde}`);
-        if (fechaHasta) texts.push(`Hasta: ${fechaHasta}`);
+        if (fechaDesde) texts.push(`Desde: ${fechaDesde.split('-').reverse().join('/')}`);
+        if (fechaHasta) texts.push(`Corte hasta: ${fechaHasta.split('-').reverse().join('/')}`);
         if (searchTerm.trim()) texts.push(`Búsqueda: "${searchTerm.trim()}"`);
 
         return texts.length > 0 ? texts.join(' | ') : 'Todas las mermas registradas';
     };
 
+    const getConsolidatedExportColumns = () => {
+        const cols: { header: string; dataKey: string }[] = [
+            { header: 'Código', dataKey: 'codigo' },
+            { header: 'Producto', dataKey: 'producto' },
+            { header: 'Marca', dataKey: 'marca' },
+        ];
+        if (!selectedSucursal) {
+            cols.push({ header: 'Sucursal', dataKey: 'sucursal' });
+        }
+        activeMotivoColumns.forEach(mc => {
+            cols.push({ header: mc.label, dataKey: `cantidad_mot_${mc.key}` });
+        });
+        cols.push(
+            { header: 'Total Merma', dataKey: 'totalCantidad' },
+            { header: 'Costo Unit. (Bs)', dataKey: 'costoUnitario' },
+            { header: 'Total (Bs)', dataKey: 'costoTotal' },
+        );
+        return cols;
+    };
+
+    const getConsolidatedFormattedData = (isExcel = false) => {
+        return consolidatedMermas.map(r => {
+            const row: Record<string, any> = {
+                codigo: r.codigo,
+                producto: r.productoNombre,
+                marca: r.marcaNombre,
+                sucursal: `${r.sucursalNombre} (${r.ciudadNombre})`,
+                totalCantidad: isExcel ? r.totalCantidad : formatQuantity(r.totalCantidad),
+                costoUnitario: isExcel ? Number(r.costoUnitario.toFixed(2)) : formatCurrency(r.costoUnitario),
+                costoTotal: isExcel ? Number(r.totalCosto.toFixed(2)) : formatCurrency(r.totalCosto),
+            };
+            activeMotivoColumns.forEach(mc => {
+                const val = r.porMotivo[mc.key] || 0;
+                row[`cantidad_mot_${mc.key}`] = isExcel ? val : (val > 0 ? formatQuantity(val) : '-');
+            });
+            return row;
+        });
+    };
+
+    const getConsolidatedTotalsFooter = (isExcel = false): Record<string, string> => {
+        const footer: Record<string, string> = {
+            codigo: 'TOTALES',
+            producto: `${consolidatedTotals.totalProductos} productos`,
+            marca: '',
+            sucursal: '',
+            totalCantidad: isExcel ? String(consolidatedTotals.totalCantidad) : formatQuantity(consolidatedTotals.totalCantidad),
+            costoUnitario: '',
+            costoTotal: isExcel ? consolidatedTotals.totalCosto.toFixed(2) : formatCurrency(consolidatedTotals.totalCosto),
+        };
+        activeMotivoColumns.forEach(mc => {
+            const val = consolidatedTotals.porMotivo[mc.key] || 0;
+            footer[`cantidad_mot_${mc.key}`] = isExcel ? String(val) : formatQuantity(val);
+        });
+        return footer;
+    };
+
     const handlePrint = () => {
+        if (viewMode === 'consolidado') {
+            if (!consolidatedMermas.length) return;
+            const orient = getConsolidatedExportColumns().length >= 8 ? 'landscape' : 'portrait';
+            printData('Inventario Consolidado de Mermas por Producto', getConsolidatedExportColumns(), getConsolidatedFormattedData(false), getFiltersText(), getConsolidatedTotalsFooter(false), orient);
+            return;
+        }
         if (!mermasData.length) return;
         printData('Reporte de Inventario de Mermas', getExportColumns(), getFormattedData(), getFiltersText());
     };
 
     const handleExportPDF = () => {
+        if (viewMode === 'consolidado') {
+            if (!consolidatedMermas.length) return;
+            const orient = getConsolidatedExportColumns().length >= 8 ? 'landscape' : 'portrait';
+            exportToPDF('Inventario Consolidado de Mermas por Producto', getConsolidatedExportColumns(), getConsolidatedFormattedData(false), 'mermas_consolidado_productos', getFiltersText(), getConsolidatedTotalsFooter(false), orient);
+            return;
+        }
         if (!mermasData.length) return;
         exportToPDF('Reporte de Inventario de Mermas', getExportColumns(), getFormattedData(), 'mermas_reporte', getFiltersText());
     };
 
     const handleExportExcel = () => {
+        if (viewMode === 'consolidado') {
+            if (!consolidatedMermas.length) return;
+            exportToExcel(getConsolidatedExportColumns(), getConsolidatedFormattedData(true), 'mermas_consolidado_productos', getConsolidatedTotalsFooter(true));
+            return;
+        }
         if (!mermasData.length) return;
         exportToExcel(getExcelColumns(), getFormattedData(true), 'mermas_reporte');
     };
 
-    const totalPages = Math.ceil(filteredMermas.length / itemsPerPage) || 1;
+    const totalItemsInActiveView = viewMode === 'consolidado' ? consolidatedMermas.length : filteredMermas.length;
+    const totalPages = Math.ceil(totalItemsInActiveView / itemsPerPage) || 1;
     const paginatedMermas = useMemo(() => {
         const start = (currentPage - 1) * itemsPerPage;
         return filteredMermas.slice(start, start + itemsPerPage);
     }, [filteredMermas, currentPage]);
 
+    const paginatedConsolidated = useMemo(() => {
+        const start = (currentPage - 1) * itemsPerPage;
+        return consolidatedMermas.slice(start, start + itemsPerPage);
+    }, [consolidatedMermas, currentPage]);
+
     useEffect(() => {
         setCurrentPage(1);
-    }, [searchTerm, selectedCiudad, selectedSucursal, selectedProducto, selectedLinea, selectedMarca, selectedGrupo, selectedMotivo, fechaDesde, fechaHasta]);
+    }, [viewMode, searchTerm, selectedCiudad, selectedSucursal, selectedProducto, selectedLinea, selectedMarca, selectedGrupo, selectedMotivo, fechaDesde, fechaHasta]);
 
     const hasActiveFilters = selectedProducto !== 'all' || selectedMarca !== 'all' || selectedLinea !== 'all' || selectedGrupo !== 'all' || selectedMotivo !== 'all' || !!fechaDesde || !!fechaHasta || !!searchTerm;
 
@@ -592,8 +787,17 @@ const MermasPage: React.FC = () => {
                         <AlertOctagon className="w-6 h-6" />
                     </div>
                     <div>
-                        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Total Registros</span>
-                        <span className="text-2xl font-bold text-foreground">{totals.totalRegistros}</span>
+                        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
+                            {viewMode === 'consolidado' ? 'Productos en Merma' : 'Total Registros'}
+                        </span>
+                        <span className="text-2xl font-bold text-foreground">
+                            {viewMode === 'consolidado' ? consolidatedTotals.totalProductos : totals.totalRegistros}
+                        </span>
+                        {viewMode === 'consolidado' && (
+                            <span className="text-[11px] text-muted-foreground block">
+                                de {totals.totalRegistros} registros
+                            </span>
+                        )}
                     </div>
                 </div>
 
@@ -719,10 +923,10 @@ const MermasPage: React.FC = () => {
                     />
                 </div>
 
-                {/* Filtro Fecha Hasta */}
-                <div className="flex items-center gap-2 bg-card border rounded-lg px-3 py-2 shadow-sm text-sm">
+                {/* Filtro Fecha Hasta (Fecha de corte) */}
+                <div className="flex items-center gap-2 bg-card border rounded-lg px-3 py-2 shadow-sm text-sm" title="Fecha de corte (incluye todas las mermas hasta esta fecha)">
                     <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
-                    <span className="text-xs text-muted-foreground font-medium">Hasta:</span>
+                    <span className="text-xs text-muted-foreground font-medium">Corte hasta:</span>
                     <input
                         type="date"
                         value={fechaHasta}
@@ -754,9 +958,167 @@ const MermasPage: React.FC = () => {
                 )}
             </div>
 
+            {/* Selector de Vista: Detalle vs Consolidado por Producto */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center p-1 bg-muted/60 border rounded-xl gap-1">
+                    <button
+                        type="button"
+                        onClick={() => setViewMode('detalle')}
+                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            viewMode === 'detalle'
+                                ? 'bg-background text-primary shadow-sm border border-border/60'
+                                : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                    >
+                        <List className="w-3.5 h-3.5" />
+                        <span>Historial Detallado</span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-muted text-muted-foreground font-mono">
+                            {filteredMermas.length}
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setViewMode('consolidado')}
+                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            viewMode === 'consolidado'
+                                ? 'bg-background text-primary shadow-sm border border-border/60'
+                                : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                    >
+                        <Table2 className="w-3.5 h-3.5" />
+                        <span>Consolidado por Producto (Motivos en Columnas)</span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-primary/10 text-primary font-mono">
+                            {consolidatedMermas.length}
+                        </span>
+                    </button>
+                </div>
+
+                {viewMode === 'consolidado' && (
+                    <span className="text-xs text-muted-foreground">
+                        {fechaHasta
+                            ? <>Consolidado sin duplicados al corte <strong className="text-foreground">{fechaHasta.split('-').reverse().join('/')}</strong></>
+                            : 'Consolidado sin duplicados (1 fila por producto, motivos separados en columnas)'}
+                    </span>
+                )}
+            </div>
+
             {/* Tabla */}
             <div className="bg-card border rounded-lg shadow-sm overflow-hidden flex flex-col">
                 <div className="overflow-x-auto">
+                    {viewMode === 'consolidado' ? (
+                        <table className="w-full text-left border-collapse min-w-[900px]">
+                            <thead>
+                                <tr className="bg-muted/50 border-b">
+                                    <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground w-12 text-center">#</th>
+                                    <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Código</th>
+                                    <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Producto</th>
+                                    <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Marca</th>
+                                    {!selectedSucursal && <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Sucursal</th>}
+                                    {activeMotivoColumns.map(mc => (
+                                        <th key={mc.key} className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center whitespace-nowrap">
+                                            {mc.label}
+                                        </th>
+                                    ))}
+                                    <th className="p-3.5 text-xs font-bold uppercase tracking-wider text-destructive text-center whitespace-nowrap bg-destructive/5">
+                                        Total Merma
+                                    </th>
+                                    <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right whitespace-nowrap">Costo Unit.</th>
+                                    <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right whitespace-nowrap">Total Bs</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                                {isLoading ? (
+                                    <tr>
+                                        <td colSpan={7 + (!selectedSucursal ? 1 : 0) + activeMotivoColumns.length} className="p-8 text-center text-muted-foreground animate-pulse">
+                                            Cargando consolidado de mermas...
+                                        </td>
+                                    </tr>
+                                ) : paginatedConsolidated.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={7 + (!selectedSucursal ? 1 : 0) + activeMotivoColumns.length} className="p-8 text-center text-muted-foreground">
+                                            No se encontraron productos con mermas vigentes para los filtros seleccionados.
+                                        </td>
+                                    </tr>
+                                ) : paginatedConsolidated.map((row, index) => (
+                                    <tr key={row.key} className="hover:bg-accent/30 transition-colors">
+                                        <td className="p-3.5 text-xs font-mono text-muted-foreground text-center">
+                                            {(currentPage - 1) * itemsPerPage + index + 1}
+                                        </td>
+                                        <td className="p-3.5 text-xs font-mono font-semibold text-primary whitespace-nowrap">
+                                            {row.codigo}
+                                        </td>
+                                        <td className="p-3.5">
+                                            <div className="flex flex-col">
+                                                <span className="text-sm font-medium text-foreground">{row.productoNombre}</span>
+                                                {row.registrosCount > 1 && (
+                                                    <span className="text-[10px] text-muted-foreground">
+                                                        {row.registrosCount} registros agrupados
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </td>
+                                        <td className="p-3.5">
+                                            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-muted text-foreground">
+                                                {row.marcaNombre}
+                                            </span>
+                                        </td>
+                                        {!selectedSucursal && (
+                                            <td className="p-3.5 text-xs">
+                                                <div className="font-medium text-foreground">{row.sucursalNombre}</div>
+                                                <div className="text-muted-foreground">{row.ciudadNombre}</div>
+                                            </td>
+                                        )}
+                                        {activeMotivoColumns.map(mc => {
+                                            const val = row.porMotivo[mc.key] || 0;
+                                            return (
+                                                <td key={mc.key} className="p-3.5 text-center font-mono text-xs">
+                                                    {val > 0 ? (
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold">
+                                                            {formatQuantity(val)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-muted-foreground/40">-</span>
+                                                    )}
+                                                </td>
+                                            );
+                                        })}
+                                        <td className="p-3.5 text-center font-mono bg-destructive/5">
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-destructive/15 text-destructive rounded-full text-xs font-extrabold">
+                                                {formatQuantity(row.totalCantidad)} {row.unidadMedida}
+                                            </span>
+                                        </td>
+                                        <td className="p-3.5 text-right text-xs font-mono text-muted-foreground whitespace-nowrap">
+                                            {formatCurrency(row.costoUnitario)}
+                                        </td>
+                                        <td className="p-3.5 text-right text-sm font-bold text-destructive font-mono whitespace-nowrap">
+                                            {formatCurrency(row.totalCosto)}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                            {consolidatedMermas.length > 0 && (
+                                <tfoot>
+                                    <tr className="bg-muted/60 font-bold border-t-2 text-xs">
+                                        <td colSpan={4 + (!selectedSucursal ? 1 : 0)} className="p-3.5 text-left uppercase tracking-wider font-black text-foreground">
+                                            TOTALES ({consolidatedTotals.totalProductos} productos)
+                                        </td>
+                                        {activeMotivoColumns.map(mc => (
+                                            <td key={mc.key} className="p-3.5 text-center font-mono font-black text-foreground">
+                                                {formatQuantity(consolidatedTotals.porMotivo[mc.key] || 0)}
+                                            </td>
+                                        ))}
+                                        <td className="p-3.5 text-center font-mono font-black text-destructive bg-destructive/10">
+                                            {formatQuantity(consolidatedTotals.totalCantidad)}
+                                        </td>
+                                        <td className="p-3.5 text-right text-muted-foreground">-</td>
+                                        <td className="p-3.5 text-right font-mono font-black text-destructive whitespace-nowrap">
+                                            {formatCurrency(consolidatedTotals.totalCosto)}
+                                        </td>
+                                    </tr>
+                                </tfoot>
+                            )}
+                        </table>
+                    ) : (
                     <table className="w-full text-left border-collapse min-w-[1000px]">
                         <thead>
                             <tr className="bg-muted/50 border-b">
@@ -917,12 +1279,13 @@ const MermasPage: React.FC = () => {
                             })}
                         </tbody>
                     </table>
+                    )}
                 </div>
 
                 {totalPages > 1 && (
                     <div className="flex items-center justify-between p-4 border-t bg-muted/20">
                         <span className="text-sm text-muted-foreground">
-                            Mostrando {((currentPage - 1) * itemsPerPage) + 1} a {Math.min(currentPage * itemsPerPage, filteredMermas.length)} de {filteredMermas.length}
+                            Mostrando {((currentPage - 1) * itemsPerPage) + 1} a {Math.min(currentPage * itemsPerPage, totalItemsInActiveView)} de {totalItemsInActiveView} {viewMode === 'consolidado' ? 'productos' : 'registros'}
                         </span>
                         <div className="flex items-center gap-2">
                             <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="p-2 border rounded-lg hover:bg-accent disabled:opacity-50 transition-colors cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>

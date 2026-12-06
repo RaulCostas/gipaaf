@@ -350,7 +350,11 @@ export const exportToExcel = (
     }
 
     if (cell && cell.t === 'n') {
-      const isAmount = colDef && (
+      const isQuantityCol = colDef && (
+        (colDef.dataKey && /(cantidad|cant|unidades|stock)/i.test(colDef.dataKey)) ||
+        (colDef.header && /(cantidad|cant\.|unidades|merma|stock)/i.test(colDef.header) && !/(bs\.?|\$us|costo|precio|monto)/i.test(colDef.header))
+      );
+      const isAmount = !isQuantityCol && colDef && (
         (colDef.dataKey && /(monto|total|precio|saldo|costo|subtotal)/i.test(colDef.dataKey)) ||
         (colDef.header && /(monto|total|precio|saldo|costo|subtotal|\(bs\.?\)|\(\$us\))/i.test(colDef.header))
       );
@@ -1013,7 +1017,11 @@ export const exportGroupedToExcel = (
     const decoded = XLSX.utils.decode_cell(cellRef);
     const colDef = columns[decoded.c];
     if (cell && cell.t === 'n') {
-      const isAmount = colDef && (
+      const isQuantityCol = colDef && (
+        (colDef.dataKey && /(cantidad|cant|unidades|stock)/i.test(colDef.dataKey)) ||
+        (colDef.header && /(cantidad|cant\.|unidades|merma|stock)/i.test(colDef.header) && !/(bs\.?|\$us|costo|precio|monto)/i.test(colDef.header))
+      );
+      const isAmount = !isQuantityCol && colDef && (
         (colDef.dataKey && /(monto|total|precio|saldo|costo|subtotal)/i.test(colDef.dataKey)) ||
         (colDef.header && /(monto|total|precio|saldo|costo|subtotal|\(bs\.?\)|\(\$us\))/i.test(colDef.header))
       );
