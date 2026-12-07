@@ -66,7 +66,7 @@ interface ReportTabConfig {
 
 const REPORT_TABS: ReportTabConfig[] = [
     { id: 'estadisticas', label: 'Estadísticas (Estratégico)', action: 'ESTADISTICAS', icon: BarChart3 },
-    { id: 'productos', label: 'Kardex de Producto', action: 'PRODUCTOS', icon: Boxes },
+    { id: 'productos', label: 'Existencia de Producto', action: 'PRODUCTOS', icon: Boxes },
     { id: 'kardex-cliente', label: 'Kardex de Cliente', action: 'KARDEX_CLIENTE', icon: Users },
     { id: 'ventas', label: 'Reporte de Ventas', action: 'VENTAS', icon: ShoppingCart },
     { id: 'ventas-producto', label: 'Reporte de Ventas x Producto', action: 'VENTAS_PRODUCTO', icon: Package },
@@ -127,7 +127,6 @@ const ReportesPage: React.FC = () => {
     const [filtroProdMarca, setFiltroProdMarca] = useState<string>('');
     const [filtroProdGrupo, setFiltroProdGrupo] = useState<string>('');
     const [filtroProdEstado, setFiltroProdEstado] = useState<'TODOS' | 'ACTIVO' | 'INACTIVO'>('TODOS');
-    const [prodFechaDesde, setProdFechaDesde] = useState<string>('');
     const [prodFechaHasta, setProdFechaHasta] = useState<string>('');
     const [prodSearchTerm, setProdSearchTerm] = useState('');
     const [prodCurrentPage, setProdCurrentPage] = useState(1);
@@ -690,7 +689,7 @@ const ReportesPage: React.FC = () => {
     const hasProdActiveFilters = Boolean(
         filtroProdLinea || filtroProdMarca || 
         filtroProdGrupo || filtroProdEstado !== 'TODOS' || 
-        prodFechaDesde || prodFechaHasta || prodSearchTerm
+        prodFechaHasta || prodSearchTerm
     );
 
     const handleClearProdFilters = () => {
@@ -698,7 +697,6 @@ const ReportesPage: React.FC = () => {
         setFiltroProdMarca('');
         setFiltroProdGrupo('');
         setFiltroProdEstado('TODOS');
-        setProdFechaDesde('');
         setProdFechaHasta('');
         setProdSearchTerm('');
     };
@@ -821,48 +819,6 @@ const ReportesPage: React.FC = () => {
         if (filtroProdEstado === 'ACTIVO') filtered = filtered.filter(p => p.activo);
         else if (filtroProdEstado === 'INACTIVO') filtered = filtered.filter(p => !p.activo);
 
-        // Opción B: Filtrar productos por rango de fecha si se especifica Fecha Desde o Hasta
-        if (prodFechaDesde || prodFechaHasta) {
-            const desdeStr = prodFechaDesde || null;
-            const hastaStr = prodFechaHasta ? prodFechaHasta + 'T23:59:59.999Z' : null;
-
-            filtered = filtered.filter(p => {
-                if (movimientosList) {
-                    const hasMovInRange = movimientosList.some(m => {
-                        const isProd = m.inventario?.producto?.id === p.id || (m as any).productoId === p.id || (m.inventario as any)?.productoId === p.id;
-                        if (!isProd || !m.creadoEn) return false;
-                        const fStr = typeof m.creadoEn === 'string' ? m.creadoEn : new Date(m.creadoEn).toISOString();
-                        if (desdeStr && fStr.substring(0, 10) < desdeStr) return false;
-                        if (hastaStr && fStr > hastaStr) return false;
-                        return true;
-                    });
-                    if (hasMovInRange) return true;
-                }
-
-                if (p.fechaUltimaCompra) {
-                    const fc = String(p.fechaUltimaCompra).substring(0, 10);
-                    if ((!prodFechaDesde || fc >= prodFechaDesde) && (!prodFechaHasta || fc <= prodFechaHasta)) {
-                        return true;
-                    }
-                }
-
-                const pCreadoEn = (p as any).creadoEn || (p as any).createdAt;
-                if (pCreadoEn) {
-                    const cr = String(pCreadoEn).substring(0, 10);
-                    if ((!prodFechaDesde || cr >= prodFechaDesde) && (!prodFechaHasta || cr <= prodFechaHasta)) {
-                        return true;
-                    }
-                }
-
-                // Si se especificó Fecha Desde y no tuvo movimientos ni compras en ese rango, no incluir
-                if (prodFechaDesde) {
-                    return false;
-                }
-
-                return true;
-            });
-        }
-
         if (prodSearchTerm.trim()) {
             const s = prodSearchTerm.toLowerCase();
             filtered = filtered.filter(p => 
@@ -873,7 +829,7 @@ const ReportesPage: React.FC = () => {
         }
 
         return filtered;
-    }, [productsList, filtroProdLinea, filtroProdMarca, filtroProdGrupo, filtroProdEstado, prodSearchTerm, prodFechaDesde, prodFechaHasta, movimientosList]);
+    }, [productsList, filtroProdLinea, filtroProdMarca, filtroProdGrupo, filtroProdEstado, prodSearchTerm]);
 
     const metricsProductos = useMemo(() => {
         let totalExistencias = 0;
@@ -1005,11 +961,6 @@ const ReportesPage: React.FC = () => {
         if (prodFechaHasta) {
             texts.push(`A la fecha: ${prodFechaHasta.split('-').reverse().join('/')}`);
         }
-        if (prodFechaDesde && prodFechaHasta) {
-            texts.push(`Período: ${prodFechaDesde.split('-').reverse().join('/')} al ${prodFechaHasta.split('-').reverse().join('/')}`);
-        } else if (prodFechaDesde) {
-            texts.push(`Desde: ${prodFechaDesde.split('-').reverse().join('/')}`);
-        }
         if (filtroProdLinea) {
             const l = lineasList?.find(lin => String(lin.id) === filtroProdLinea);
             if (l) texts.push(`Línea: ${l.nombre}`);
@@ -1038,7 +989,7 @@ const ReportesPage: React.FC = () => {
     }, [filteredProductos, prodCurrentPage]);
 
     React.useEffect(() => setProdCurrentPage(1), [
-        filtroProdLinea, filtroProdMarca, filtroProdGrupo, filtroProdEstado, prodFechaDesde, prodFechaHasta, prodSearchTerm
+        filtroProdLinea, filtroProdMarca, filtroProdGrupo, filtroProdEstado, prodFechaHasta, prodSearchTerm
     ]);
 
     // ==========================================
@@ -1821,7 +1772,8 @@ const ReportesPage: React.FC = () => {
         { header: 'Cant.', dataKey: 'cantidad' },
         { header: 'P/U Venta (Bs.)', dataKey: 'precioVentaFormatted' },
         { header: 'Precio Venta Total (Bs.)', dataKey: 'precioVentaTotalFormatted' },
-        { header: 'P/U Compra (Bs.)', dataKey: 'precioCompraFormatted' },
+        { header: 'P/U de Costo (Bs.)', dataKey: 'precioCompraFormatted' },
+        { header: 'Precio Costo Total (Bs.)', dataKey: 'precioCostoTotalFormatted' },
         { header: 'Ganancia Unit. (Bs.)', dataKey: 'gananciaFormatted' },
         { header: 'Ganancia Total (Bs.)', dataKey: 'gananciaTotalFormatted' }
     ];
@@ -1840,6 +1792,7 @@ const ReportesPage: React.FC = () => {
             precioVentaFormatted: formatCurrencyAmount(item.precioVenta),
             precioVentaTotalFormatted: formatCurrencyAmount(item.subtotalVenta),
             precioCompraFormatted: formatCurrencyAmount(item.precioCompra),
+            precioCostoTotalFormatted: formatCurrencyAmount(item.subtotalCosto),
             gananciaFormatted: formatCurrencyAmount(item.gananciaUnitaria),
             gananciaTotalFormatted: formatCurrencyAmount(item.gananciaTotal)
         }));
@@ -1859,6 +1812,7 @@ const ReportesPage: React.FC = () => {
             precioVentaFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalPrecioVentaUnitario),
             precioVentaTotalFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalVenta),
             precioCompraFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalPrecioCompraUnitario),
+            precioCostoTotalFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalCosto),
             gananciaFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalGananciaUnitaria),
             gananciaTotalFormatted: formatCurrencyAmount(totalesVentasPorProducto.totalGanancia)
         };
@@ -3091,7 +3045,7 @@ const ReportesPage: React.FC = () => {
 
                     {/* Filtros de Productos */}
                     <div className="bg-card p-4 border rounded-xl shadow-sm space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
                             <div className="space-y-1">
                                 <label className="text-xs font-semibold text-foreground flex items-center gap-1">
                                      <Tag className="w-3.5 h-3.5 text-primary" /> Marca
@@ -3150,17 +3104,6 @@ const ReportesPage: React.FC = () => {
                                     <option value="ACTIVO">Activos</option>
                                     <option value="INACTIVO">Inactivos</option>
                                 </select>
-                            </div>
-                            <div className="space-y-1">
-                                <label className="text-xs font-semibold text-foreground flex items-center gap-1">
-                                    <Calendar className="w-3.5 h-3.5 text-primary" /> Fecha Desde
-                                </label>
-                                <input 
-                                    type="date" 
-                                    value={prodFechaDesde} 
-                                    onChange={(e) => setProdFechaDesde(e.target.value)} 
-                                    className="w-full p-2 border rounded-lg bg-background text-sm outline-none focus:ring-2 focus:ring-primary/20" 
-                                />
                             </div>
                             <div className="space-y-1">
                                 <label className="text-xs font-semibold text-foreground flex items-center gap-1">
@@ -3223,7 +3166,6 @@ const ReportesPage: React.FC = () => {
                                     <button
                                         type="button"
                                         onClick={() => {
-                                            setProdFechaDesde('');
                                             setProdFechaHasta('');
                                         }}
                                         className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-accent border transition-colors"
@@ -4310,20 +4252,21 @@ const ReportesPage: React.FC = () => {
                                         <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Cant.</th>
                                         <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">P/U Venta</th>
                                         <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">Precio Venta Total</th>
-                                        <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">P/U Compra</th>
+                                        <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">P/U de Costo</th>
+                                        <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">Precio Costo Total</th>
                                         <th className="p-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">Ganancia</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y">
                                     {loadingVentas || loadingProducts ? (
                                         <tr>
-                                            <td colSpan={14} className="p-8 text-center text-muted-foreground animate-pulse text-sm">
+                                            <td colSpan={15} className="p-8 text-center text-muted-foreground animate-pulse text-sm">
                                                 Cargando reporte de ventas por producto...
                                             </td>
                                         </tr>
                                     ) : paginatedVentasPorProducto.length === 0 ? (
                                         <tr>
-                                            <td colSpan={14} className="p-8 text-center text-muted-foreground text-sm">
+                                            <td colSpan={15} className="p-8 text-center text-muted-foreground text-sm">
                                                 No se encontraron ventas registradas para los filtros seleccionados.
                                             </td>
                                         </tr>
@@ -4402,6 +4345,9 @@ const ReportesPage: React.FC = () => {
                                                     <td className="p-3.5 text-xs font-mono text-right text-muted-foreground">
                                                         {formatCurrency(item.precioCompra)}
                                                     </td>
+                                                    <td className="p-3.5 text-xs font-mono font-semibold text-right text-muted-foreground">
+                                                        {formatCurrency(item.subtotalCosto)}
+                                                    </td>
                                                     <td className="p-3.5 text-xs font-mono text-right">
                                                         <div className={`font-bold ${isPositiva ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
                                                             {formatCurrency(item.gananciaUnitaria)}
@@ -4433,6 +4379,9 @@ const ReportesPage: React.FC = () => {
                                             </td>
                                             <td className="p-3.5 text-right font-mono font-black text-muted-foreground">
                                                 {formatCurrency(totalesVentasPorProducto.totalPrecioCompraUnitario)}
+                                            </td>
+                                            <td className="p-3.5 text-right font-mono font-black text-foreground">
+                                                {formatCurrency(totalesVentasPorProducto.totalCosto)}
                                             </td>
                                             <td className="p-3.5 text-right font-mono font-black text-purple-600 dark:text-purple-400">
                                                 <div className="font-bold">

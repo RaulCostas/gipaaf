@@ -22,6 +22,7 @@ export const DetalleVentaModal: React.FC<DetalleVentaModalProps> = ({
     notaId
 }) => {
     const targetId = nota?.id || notaId;
+    const [isExporting, setIsExporting] = React.useState(false);
 
     // Fetch full sale detail if targetId is present and nota is missing details
     const { data: fullNota, isLoading } = useQuery({
@@ -52,8 +53,6 @@ export const DetalleVentaModal: React.FC<DetalleVentaModalProps> = ({
             : '-');
 
     const hasItemDiscount = (activeNota?.detalles || []).some((d: any) => Number(d.descuentoPorcentaje) > 0);
-
-    const [isExporting, setIsExporting] = React.useState(false);
 
     const handlePrintSaleDetail = async () => {
         if (!activeNota) return;
