@@ -113,8 +113,8 @@ export class InventarioService implements OnModuleInit {
             where: { cantidadActual: MoreThan(0) },
             relations: ['producto', 'sucursal'],
             order: { 
-                fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
-                fechaIngreso: 'ASC' 
+                fechaIngreso: 'ASC',
+                id: 'ASC'
             }
         });
 
@@ -141,8 +141,8 @@ export class InventarioService implements OnModuleInit {
             where: { sucursal: { id: sucursalId }, cantidadActual: MoreThan(0) },
             relations: ['producto', 'sucursal'],
             order: { 
-                fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
-                fechaIngreso: 'ASC' 
+                fechaIngreso: 'ASC',
+                id: 'ASC'
             }
         });
         return inventarios
@@ -169,8 +169,8 @@ export class InventarioService implements OnModuleInit {
             where: { producto: { id: productoId }, cantidadActual: MoreThan(0) },
             relations: ['producto', 'sucursal'],
             order: { 
-                fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
-                fechaIngreso: 'ASC' 
+                fechaIngreso: 'ASC',
+                id: 'ASC'
             }
         });
         return inventarios.map(inv => {
@@ -190,8 +190,8 @@ export class InventarioService implements OnModuleInit {
             where,
             relations: ['producto', 'sucursal'],
             order: { 
-                fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
-                fechaIngreso: 'ASC' 
+                fechaIngreso: 'ASC',
+                id: 'ASC'
             }
         });
     }
@@ -210,8 +210,8 @@ export class InventarioService implements OnModuleInit {
             },
             relations: ['producto', 'sucursal'],
             order: { 
-                fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
-                fechaIngreso: 'ASC' 
+                fechaIngreso: 'ASC',
+                id: 'ASC'
             }
         });
         return {
@@ -258,7 +258,7 @@ export class InventarioService implements OnModuleInit {
             let porDescontar = Math.abs(cantidad);
             const lotes = await this.loteRepo.find({
                 where: { producto: { id: inv.producto?.id }, sucursal: inv.sucursal ? { id: inv.sucursal.id } : undefined, cantidadActual: MoreThan(0) },
-                order: { fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any, fechaIngreso: 'ASC' }
+                order: { fechaIngreso: 'ASC', id: 'ASC' }
             });
             for (const l of lotes) {
                 if (porDescontar <= 0) break;
@@ -301,7 +301,7 @@ export class InventarioService implements OnModuleInit {
         let porDescontar = cantMerma;
         const lotes = await this.loteRepo.find({
             where: { producto: { id: inv.producto?.id }, sucursal: inv.sucursal ? { id: inv.sucursal.id } : undefined, cantidadActual: MoreThan(0) },
-            order: { fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any, fechaIngreso: 'ASC' }
+            order: { fechaIngreso: 'ASC', id: 'ASC' }
         });
         for (const l of lotes) {
             if (porDescontar <= 0) break;
@@ -454,7 +454,7 @@ export class InventarioService implements OnModuleInit {
         const activeLotes = await this.loteRepo.find({
             where: lotesWhere,
             relations: ['producto', 'sucursal'],
-            order: { fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any, fechaIngreso: 'ASC' }
+            order: { fechaIngreso: 'ASC', id: 'ASC' }
         });
 
         const lotesByProduct = new Map<number, any[]>();

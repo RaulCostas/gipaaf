@@ -337,8 +337,8 @@ export class TraspasosService implements OnModuleInit {
         const lotesOrigen = await manager.find(Lote, {
             where: lotesWhere,
             order: {
-                fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
                 fechaIngreso: 'ASC',
+                id: 'ASC',
             },
         });
 
@@ -357,6 +357,8 @@ export class TraspasosService implements OnModuleInit {
         }
 
         let cantidadPorDescontar = cantidad;
+        let costoAcumuladoTraspaso = 0;
+        let cantAcumuladaTraspaso = 0;
         const lotesTransferidos: Array<{
             numeroLote: string;
             cantidad: number;
@@ -370,6 +372,10 @@ export class TraspasosService implements OnModuleInit {
                 const cantADescontar = Math.min(cantDisp, cantidadPorDescontar);
                 loteOrigen.cantidadActual = cantDisp - cantADescontar;
                 await manager.save(loteOrigen);
+
+                const costoLoteOrigen = Number(loteOrigen.costoUnitario) || Number(invOrigen.precioCompra) || Number(producto.precioCompra) || 0;
+                costoAcumuladoTraspaso += cantADescontar * costoLoteOrigen;
+                cantAcumuladaTraspaso += cantADescontar;
 
                 const targetLoteNum = loteOrigen.numeroLote || `TRASP-${codigo}`;
                 let loteDestino = await manager.findOne(Lote, {
@@ -393,7 +399,7 @@ export class TraspasosService implements OnModuleInit {
                         sucursal: sucursalDestino,
                         cantidadInicial: cantADescontar,
                         cantidadActual: cantADescontar,
-                        costoUnitario: loteOrigen.costoUnitario || Number(invOrigen.precioCompra) || Number(producto.precioCompra) || 0,
+                        costoUnitario: costoLoteOrigen,
                         fechaIngreso: new Date(),
                         fechaVencimiento: loteOrigen.fechaVencimiento,
                     });
@@ -411,6 +417,10 @@ export class TraspasosService implements OnModuleInit {
         }
 
         if (cantidadPorDescontar > 0) {
+            const costoFallback = Number(invOrigen.precioCompra) || Number(producto.precioCompra) || 0;
+            costoAcumuladoTraspaso += cantidadPorDescontar * costoFallback;
+            cantAcumuladaTraspaso += cantidadPorDescontar;
+
             let loteDestino = await manager.findOne(Lote, {
                 where: {
                     producto: { id: producto.id },
@@ -429,7 +439,7 @@ export class TraspasosService implements OnModuleInit {
                     sucursal: sucursalDestino,
                     cantidadInicial: cantidadPorDescontar,
                     cantidadActual: cantidadPorDescontar,
-                    costoUnitario: Number(invOrigen.precioCompra) || Number(producto.precioCompra) || 0,
+                    costoUnitario: costoFallback,
                     fechaIngreso: new Date(),
                 });
                 await manager.save(loteDestino);
@@ -444,7 +454,9 @@ export class TraspasosService implements OnModuleInit {
         }
 
         const lotesResumen = lotesTransferidos.map(l => `${l.numeroLote} (${l.cantidad} u.)`).join(', ');
-        const costoTraspaso = Number(invOrigen.precioCompra) || Number(producto.precioCompra) || 0;
+        const costoTraspaso = cantAcumuladaTraspaso > 0
+            ? Number((costoAcumuladoTraspaso / cantAcumuladaTraspaso).toFixed(2))
+            : (Number(invOrigen.precioCompra) || Number(producto.precioCompra) || 0);
         const obsTraspaso = observacion || observacionesHeader || '';
         const prefix = motivoPrefix ? `${motivoPrefix} ` : '';
 

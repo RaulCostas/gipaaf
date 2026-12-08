@@ -908,7 +908,7 @@ export class NotasService implements OnModuleInit {
                                     cantidadInicial: det.cantidad,
                                     cantidadActual: det.cantidad,
                                     costoUnitario: costoUnitarioFinal,
-                                    fechaIngreso: new Date(),
+                                    fechaIngreso: data.fecha ? new Date(data.fecha) : (nota.fecha ? new Date(nota.fecha) : new Date()),
                                     fechaVencimiento: det.fechaVencimiento,
                                     notaIngreso: nota
                                 });
@@ -986,12 +986,14 @@ export class NotasService implements OnModuleInit {
                             const lotes = await manager.find(Lote, {
                                 where: lotesWhere,
                                 order: { 
-                                    fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
-                                    fechaIngreso: 'ASC' 
+                                    fechaIngreso: 'ASC',
+                                    id: 'ASC'
                                 }
                             });
 
                             let cantidadPorDescontar = Number(det.cantidad);
+                            let costoAcumuladoPeps = 0;
+                            let cantidadConsumidaPeps = 0;
                             for (const lote of lotes) {
                                 if (cantidadPorDescontar <= 0) break;
                                 const cantDisponible = Number(lote.cantidadActual);
@@ -1007,6 +1009,8 @@ export class NotasService implements OnModuleInit {
                                     });
                                     await manager.save(movLote);
 
+                                    costoAcumuladoPeps += cantidadADescontar * (Number(lote.costoUnitario) || 0);
+                                    cantidadConsumidaPeps += cantidadADescontar;
                                     cantidadPorDescontar -= cantidadADescontar;
                                 }
                             }
@@ -1030,14 +1034,20 @@ export class NotasService implements OnModuleInit {
                                     cantidad: cantidadPorDescontar
                                 });
                                 await manager.save(movLote);
+                                costoAcumuladoPeps += cantidadPorDescontar * costoRef;
+                                cantidadConsumidaPeps += cantidadPorDescontar;
                                 cantidadPorDescontar = 0;
                             }
+
+                            const costoUnitarioPeps = cantidadConsumidaPeps > 0
+                                ? Number((costoAcumuladoPeps / cantidadConsumidaPeps).toFixed(2))
+                                : (Number(inv?.precioCompra) || Number(det.producto?.precioCompra) || 0);
 
                             if (inv) {
                                 inv.stockActual = Number(inv.stockActual) - Number(det.cantidad);
                                 await manager.save(inv);
 
-                                // Registrar en Kardex / Movimientos
+                                // Registrar en Kardex / Movimientos con el costo real PEPS/FIFO de los lotes consumidos
                                 const cliPersona = nota.cliente?.persona;
                                 const cliName = cliPersona ? `${cliPersona.nombres || ''} ${cliPersona.apellidos || ''}`.trim() : '';
                                 const motivo = `Venta [${nota.numero}]${cliName ? ' - ' + cliName : ''}`;
@@ -1048,7 +1058,7 @@ export class NotasService implements OnModuleInit {
                                     motivo: motivo.trim(),
                                     numeroDocumento: nota.numero,
                                     observaciones: data.observaciones !== undefined ? data.observaciones : (nota.observaciones || ''),
-                                    costoUnitario: Number(inv.precioCompra) || Number(det.producto?.precioCompra) || 0,
+                                    costoUnitario: costoUnitarioPeps,
                                     usuario: nota.usuario || undefined,
                                     creadoEn: data.fecha ? new Date(data.fecha + 'T12:00:00') : (nota.fecha ? new Date(nota.fecha + 'T12:00:00') : new Date()),
                                 });
@@ -1211,12 +1221,14 @@ export class NotasService implements OnModuleInit {
                     const lotes = await manager.find(Lote, {
                         where: lotesWhere,
                         order: { 
-                            fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
-                            fechaIngreso: 'ASC' 
+                            fechaIngreso: 'ASC',
+                            id: 'ASC'
                         }
                     });
                     
                     let cantidadPorDescontar = Number(det.cantidad);
+                    let costoAcumuladoPeps = 0;
+                    let cantidadConsumidaPeps = 0;
                     for (const lote of lotes) {
                         if (cantidadPorDescontar <= 0) break;
                         const cantDisponible = Number(lote.cantidadActual);
@@ -1232,6 +1244,8 @@ export class NotasService implements OnModuleInit {
                             });
                             await manager.save(movLote);
                             
+                            costoAcumuladoPeps += cantidadADescontar * (Number(lote.costoUnitario) || 0);
+                            cantidadConsumidaPeps += cantidadADescontar;
                             cantidadPorDescontar -= cantidadADescontar;
                         }
                     }
@@ -1256,14 +1270,20 @@ export class NotasService implements OnModuleInit {
                             cantidad: cantidadPorDescontar
                         });
                         await manager.save(movLote);
+                        costoAcumuladoPeps += cantidadPorDescontar * costoRef;
+                        cantidadConsumidaPeps += cantidadPorDescontar;
                         cantidadPorDescontar = 0;
                     }
+
+                    const costoUnitarioPeps = cantidadConsumidaPeps > 0
+                        ? Number((costoAcumuladoPeps / cantidadConsumidaPeps).toFixed(2))
+                        : (Number(inv?.precioCompra) || Number(det.producto?.precioCompra) || 0);
 
                     if (inv) {
                         inv.stockActual = Number(inv.stockActual) - Number(det.cantidad);
                         await manager.save(inv);
 
-                        // Registrar en Kardex / Movimientos
+                        // Registrar en Kardex / Movimientos con el costo real PEPS/FIFO de los lotes consumidos
                         const cliPersona = nota.cliente?.persona;
                         const cliName = cliPersona ? `${cliPersona.nombres || ''} ${cliPersona.apellidos || ''}`.trim() : '';
                         const motivo = `Venta [${nota.numero}]${cliName ? ' - ' + cliName : ''}`;
@@ -1274,7 +1294,7 @@ export class NotasService implements OnModuleInit {
                             motivo: motivo.trim(),
                             numeroDocumento: nota.numero,
                             observaciones: nota.observaciones || '',
-                            costoUnitario: Number(inv.precioCompra) || Number(det.producto?.precioCompra) || 0,
+                            costoUnitario: costoUnitarioPeps,
                             usuario: nota.usuario || undefined,
                             creadoEn: nota.fecha ? new Date(nota.fecha + 'T12:00:00') : new Date(),
                         });
@@ -1289,15 +1309,15 @@ export class NotasService implements OnModuleInit {
                             throw new BadRequestException(`No hay suficiente stock en inventario para el producto de reposición ${det.producto.nombre}. Stock actual: ${inv ? inv.stockActual : 0}`);
                         }
 
-                        // Consumir lotes
+                        // Consumir lotes en orden PEPS/FIFO estricto
                         const lotes = await manager.find(Lote, {
                             where: {
                                 producto: { id: det.producto.id },
                                 sucursal: { id: targetSucursal?.id }
                             },
                             order: {
-                                fechaVencimiento: 'ASC',
-                                fechaIngreso: 'ASC'
+                                fechaIngreso: 'ASC',
+                                id: 'ASC'
                             }
                         });
 
@@ -1763,12 +1783,14 @@ export class NotasService implements OnModuleInit {
                 const lotes = await manager.find(Lote, {
                     where: lotesWhere,
                     order: { 
-                        fechaVencimiento: { direction: 'ASC', nulls: 'NULLS LAST' } as any,
-                        fechaIngreso: 'ASC' 
+                        fechaIngreso: 'ASC',
+                        id: 'ASC'
                     }
                 });
                 
                 let cantidadPorDescontar = Number(det.cantidad);
+                let costoAcumuladoPeps = 0;
+                let cantidadConsumidaPeps = 0;
                 for (const lote of lotes) {
                     if (cantidadPorDescontar <= 0) break;
                     const cantDisponible = Number(lote.cantidadActual);
@@ -1784,6 +1806,8 @@ export class NotasService implements OnModuleInit {
                         });
                         await manager.save(movLote);
                         
+                        costoAcumuladoPeps += cantidadADescontar * (Number(lote.costoUnitario) || 0);
+                        cantidadConsumidaPeps += cantidadADescontar;
                         cantidadPorDescontar -= cantidadADescontar;
                     }
                 }
@@ -1808,14 +1832,20 @@ export class NotasService implements OnModuleInit {
                         cantidad: cantidadPorDescontar
                     });
                     await manager.save(movLote);
+                    costoAcumuladoPeps += cantidadPorDescontar * costoRef;
+                    cantidadConsumidaPeps += cantidadPorDescontar;
                     cantidadPorDescontar = 0;
                 }
+
+                const costoUnitarioPeps = cantidadConsumidaPeps > 0
+                    ? Number((costoAcumuladoPeps / cantidadConsumidaPeps).toFixed(2))
+                    : (Number(inv?.precioCompra) || Number(det.producto?.precioCompra) || 0);
 
                 if (inv) {
                     inv.stockActual = Number(inv.stockActual) - Number(det.cantidad);
                     await manager.save(inv);
 
-                    // Registrar en Kardex / Movimientos
+                    // Registrar en Kardex / Movimientos con el costo real PEPS/FIFO de los lotes consumidos
                     const cliPersona = proforma.cliente?.persona;
                     const cliName = cliPersona ? `${cliPersona.nombres || ''} ${cliPersona.apellidos || ''}`.trim() : '';
                     const motivo = `Venta [${savedVenta.numero}]${cliName ? ' - ' + cliName : ''}`;
@@ -1826,7 +1856,7 @@ export class NotasService implements OnModuleInit {
                         motivo: motivo.trim(),
                         numeroDocumento: savedVenta.numero,
                         observaciones: savedVenta.observaciones || '',
-                        costoUnitario: Number(inv.precioCompra) || Number(det.producto?.precioCompra) || 0,
+                        costoUnitario: costoUnitarioPeps,
                         usuario: savedVenta.usuario || undefined,
                     });
                     await manager.save(mov);
