@@ -1,102 +1,41 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { RefreshCw, X } from 'lucide-react';
 
 const CHECK_INTERVAL_MS = 60 * 1000; // Revisar cada 60 segundos
-const PENDING_POLL_MS = 3 * 1000; // Si hay actualización pendiente (modal abierto), revisar cada 3s si ya cerró
-const FOCUS_THROTTLE_MS = 5 * 1000; // Evitar múltiples consultas seguidas al cambiar rápido de pestaña
-const RELOADED_VERSION_KEY = 'gipaaf_reloaded_version';
+const FOCUS_THROTTLE_MS = 10 * 1000; // Evitar consultas repetidas al cambiar rápido de pestaña
+const SNOOZE_MS = 10 * 60 * 1000; // Si el usuario elige "Más tarde", volver a avisar en 10 minutos
 
 /**
- * Determina si el usuario está en medio de una edición activa (modal abierto o escribiendo en un formulario)
- * para no interrumpirlo ni hacerle perder datos al recargar automáticamente.
- */
-const isUserEditingOrInModal = (): boolean => {
-    // 1. Verificar si hay algún modal/diálogo abierto en pantalla
-    const openModal = document.querySelector(
-        '[role="dialog"], [aria-modal="true"], .fixed.inset-0.z-50'
-    );
-    if (openModal) return true;
-
-    // 2. Verificar si el usuario tiene foco en un campo de entrada dentro de un formulario
-    const activeEl = document.activeElement as HTMLElement | null;
-    if (activeEl) {
-        const tag = activeEl.tagName;
-        if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && activeEl.closest('form')) {
-            return true;
-        }
-    }
-
-    return false;
-};
-
-/**
- * Componente invisible que verifica silenciosamente si existe una nueva compilación
- * publicada en el servidor (/version.json) y fuerza una recarga real sin caché
- * (equivalente a Ctrl+F5) sin mostrar carteles ni interrumpir formularios en curso.
+ * Detecta en segundo plano si se publicó una nueva compilación (/version.json)
+ * y muestra un aviso flotante no intrusivo con el botón "Actualizar ahora",
+ * sin recargar la página por sorpresa ni interrumpir el trabajo del usuario.
  */
 export const AutoUpdateWatcher: React.FC = () => {
     const location = useLocation();
-    const pendingVersionRef = useRef<string | null>(null);
-    const isCheckingRef = useRef(false);
-    const isReloadingRef = useRef(false);
-    const lastCheckTsRef = useRef(0);
-    const prevPathRef = useRef(location.pathname);
-
-    const triggerHardReload = async (newVersion: string) => {
-        if (isReloadingRef.current) return;
-
-        try {
-            const alreadyTried = sessionStorage.getItem(RELOADED_VERSION_KEY);
-            if (alreadyTried === newVersion) {
-                // Protección anti-bucle si algún caché externo insistiera en servir una versión antigua
-                return;
-            }
-        } catch {
-            // Ignorar errores de sessionStorage (modo privado restringido)
-        }
-
-        isReloadingRef.current = true;
-
-        try {
-            // 1. Verificar que el nuevo index.html ya responde bien en el servidor
-            //    (evita recargar a mitad de un deploy o durante una caída momentánea)
-            const probeRes = await fetch(`/?_v=${encodeURIComponent(newVersion)}`, {
-                cache: 'no-store',
-                headers: {
-                    'Cache-Control': 'no-cache, no-store, must-revalidate',
-                    Pragma: 'no-cache',
-                },
-            });
-            const contentType = probeRes.headers.get('content-type') || '';
-            if (!probeRes.ok || !contentType.includes('text/html')) {
-                isReloadingRef.current = false;
-                return;
-            }
-
-            // 2. Limpiar Cache Storage del navegador si existiera
-            if ('caches' in window) {
-                const cacheKeys = await caches.keys();
-                await Promise.all(cacheKeys.map((key) => caches.delete(key)));
-            }
-
-            // 3. Registrar intento y navegar con query param ?_v=<version> para saltar
-            //    por completo el caché HTTP del navegador y proxies (equivalente a Ctrl+F5)
+    const [availableVersion, setAvailableVersion] = useState<string | null>(() => {
+        if (!import.meta.env.PROD) {
             try {
-                sessionStorage.setItem(RELOADED_VERSION_KEY, newVersion);
+                const params = new URLSearchParams(window.location.search);
+                if (params.get('preview_update') === '1') {
+                    return 'preview-local';
+                }
             } catch {
                 // Ignorar
             }
-
-            const url = new URL(window.location.href);
-            url.searchParams.set('_v', newVersion);
-            window.location.replace(url.toString());
-        } catch {
-            isReloadingRef.current = false;
         }
-    };
+        return null;
+    });
+    const [isDismissed, setIsDismissed] = useState(false);
+    const [isUpdating, setIsUpdating] = useState(false);
+
+    const isCheckingRef = useRef(false);
+    const lastCheckTsRef = useRef(0);
+    const snoozeUntilRef = useRef(0);
+    const prevPathRef = useRef(location.pathname);
 
     const checkForUpdate = async (force = false) => {
-        if (!import.meta.env.PROD || isCheckingRef.current || isReloadingRef.current) return;
+        if (!import.meta.env.PROD || isCheckingRef.current || isUpdating) return;
 
         const now = Date.now();
         if (!force && now - lastCheckTsRef.current < FOCUS_THROTTLE_MS) return;
@@ -123,90 +62,153 @@ export const AutoUpdateWatcher: React.FC = () => {
             if (!serverVersion) return;
 
             if (serverVersion === __APP_VERSION__) {
-                // Estamos al día: limpiar cualquier marca de recarga previa
-                pendingVersionRef.current = null;
-                try {
-                    sessionStorage.removeItem(RELOADED_VERSION_KEY);
-                } catch {
-                    // Ignorar
-                }
+                setAvailableVersion(null);
+                setIsDismissed(false);
                 return;
             }
 
-            pendingVersionRef.current = serverVersion;
-            if (!isUserEditingOrInModal()) {
-                await triggerHardReload(serverVersion);
+            setAvailableVersion(serverVersion);
+            if (Date.now() >= snoozeUntilRef.current) {
+                setIsDismissed(false);
             }
         } catch {
-            // Silencioso si no hay red o falla temporalmente
+            // Silencioso si no hay red o el servidor está reiniciando
         } finally {
             isCheckingRef.current = false;
         }
     };
 
-    // Si había una actualización pendiente mientras el usuario llenaba un formulario/modal,
-    // recargar automáticamente apenas cambie de pantalla
+    const handleUpdateNow = async () => {
+        if (isUpdating) return;
+        setIsUpdating(true);
+
+        try {
+            // Limpiar Cache Storage del navegador si existiera (con límite de tiempo para no retrasar)
+            if ('caches' in window) {
+                await Promise.race([
+                    caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))),
+                    new Promise((resolve) => setTimeout(resolve, 1000)),
+                ]);
+            }
+        } catch {
+            // Ignorar errores de Cache Storage
+        }
+
+        // Navegar con ?_v=<version> para saltar por completo el caché HTTP de index.html (equivalente a Ctrl+F5)
+        const targetVersion = availableVersion || String(Date.now());
+        const url = new URL(window.location.href);
+        url.searchParams.set('_v', targetVersion);
+        window.location.replace(url.toString());
+    };
+
+    const handleRemindLater = () => {
+        snoozeUntilRef.current = Date.now() + SNOOZE_MS;
+        setIsDismissed(true);
+    };
+
+    // Al cambiar de pantalla, volver a comprobar si hay nueva versión
     useEffect(() => {
         if (prevPathRef.current !== location.pathname) {
             prevPathRef.current = location.pathname;
-            if (pendingVersionRef.current) {
-                triggerHardReload(pendingVersionRef.current);
-                return;
-            }
             checkForUpdate(true);
         }
     }, [location.pathname]);
 
     useEffect(() => {
-        if (!import.meta.env.PROD) return;
+        if (!import.meta.env.PROD) {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('preview_update') === '1') {
+                setAvailableVersion('preview-local');
+                setIsDismissed(false);
+            }
+            return;
+        }
 
-        // Comprobación inicial tras 2s para no competir con el render inicial
+        // Comprobación inicial tras 3s
         const initialTimer = window.setTimeout(() => {
             checkForUpdate(true);
-        }, 2000);
+        }, 3000);
 
-        // Comprobación periódica cada minuto contra el servidor
+        // Comprobación periódica cada minuto
         const checkInterval = window.setInterval(() => {
-            if (pendingVersionRef.current) {
-                if (!isUserEditingOrInModal()) {
-                    triggerHardReload(pendingVersionRef.current);
-                }
-            } else {
-                checkForUpdate(true);
-            }
+            checkForUpdate(true);
         }, CHECK_INTERVAL_MS);
 
-        // Si ya detectamos una nueva versión pero había un modal abierto, revisar cada 3s
-        // localmente (sin tráfico de red) para recargar apenas se cierre el modal
-        const pendingInterval = window.setInterval(() => {
-            if (pendingVersionRef.current && !isUserEditingOrInModal()) {
-                triggerHardReload(pendingVersionRef.current);
-            }
-        }, PENDING_POLL_MS);
-
-        // Comprobar al volver a la pestaña o enfocar la ventana
+        // Comprobar al volver a la pestaña
         const handleVisibilityChange = () => {
             if (document.visibilityState === 'visible') {
                 checkForUpdate(false);
             }
         };
-        const handleFocus = () => {
-            checkForUpdate(false);
-        };
 
         document.addEventListener('visibilitychange', handleVisibilityChange);
-        window.addEventListener('focus', handleFocus);
 
         return () => {
             window.clearTimeout(initialTimer);
             window.clearInterval(checkInterval);
-            window.clearInterval(pendingInterval);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
-            window.removeEventListener('focus', handleFocus);
         };
     }, []);
 
-    return null;
+    if (!availableVersion || isDismissed) return null;
+
+    return (
+        <div
+            role="status"
+            aria-live="polite"
+            className="fixed inset-x-3 bottom-3 sm:inset-x-auto sm:bottom-5 sm:right-5 z-[100] sm:w-full sm:max-w-sm bg-card border-2 border-primary/40 text-foreground rounded-xl shadow-2xl p-3.5 sm:p-4"
+        >
+            <div className="flex items-start gap-3">
+                <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0 mt-0.5">
+                    <RefreshCw className={`w-5 h-5 ${isUpdating ? 'animate-spin' : ''}`} />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                        <h4 className="text-sm font-bold text-foreground leading-tight">
+                            Nueva actualización disponible
+                        </h4>
+                        {!isUpdating && (
+                            <button
+                                type="button"
+                                onClick={handleRemindLater}
+                                className="p-0.5 text-muted-foreground hover:text-foreground rounded transition-colors cursor-pointer shrink-0"
+                                title="Recordar más tarde"
+                                aria-label="Cerrar aviso temporalmente"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        )}
+                    </div>
+
+                    <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                        Hay mejoras y correcciones nuevas del sistema. Haz clic para aplicar los cambios.
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2 mt-3">
+                        <button
+                            type="button"
+                            onClick={handleUpdateNow}
+                            disabled={isUpdating}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-primary-foreground rounded-lg text-xs font-bold hover:opacity-90 active:scale-95 transition-all shadow-sm cursor-pointer disabled:opacity-60"
+                        >
+                            <RefreshCw className={`w-3.5 h-3.5 ${isUpdating ? 'animate-spin' : ''}`} />
+                            {isUpdating ? 'Actualizando...' : 'Actualizar ahora'}
+                        </button>
+                        {!isUpdating && (
+                            <button
+                                type="button"
+                                onClick={handleRemindLater}
+                                className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-colors cursor-pointer"
+                            >
+                                Más tarde
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
 };
 
 export default AutoUpdateWatcher;
