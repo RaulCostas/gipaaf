@@ -8,6 +8,40 @@
     <link rel="icon" type="image/png" href="/icono.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GIPAAF-SRL</title>
+    <script>
+      (function () {
+        var RECOVERY_KEY = 'gipaaf_asset_recovery_ts';
+        function recoverFromBrokenAsset() {
+          try {
+            var last = Number(sessionStorage.getItem(RECOVERY_KEY) || '0');
+            if (Date.now() - last < 15000) return;
+            sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
+          } catch (e) {}
+          var url = new URL(window.location.href);
+          url.searchParams.set('_v', String(Date.now()));
+          window.location.replace(url.toString());
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var el = e && e.target;
+            if (!el || !el.tagName) return;
+            var tag = el.tagName.toUpperCase();
+            if (tag === 'SCRIPT' || tag === 'LINK') {
+              var src = el.src || el.href || '';
+              if (src.indexOf('/assets/') !== -1) {
+                recoverFromBrokenAsset();
+              }
+            }
+          },
+          true
+        );
+        window.addEventListener('vite:preloadError', function (e) {
+          if (e && e.preventDefault) e.preventDefault();
+          recoverFromBrokenAsset();
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
