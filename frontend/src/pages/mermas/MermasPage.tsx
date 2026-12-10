@@ -439,11 +439,16 @@ const MermasPage: React.FC = () => {
             motivoTotals[motivoKey] = (motivoTotals[motivoKey] || 0) + cant;
         });
 
+        const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
         const rows = Array.from(map.values())
-            .map(r => ({
-                ...r,
-                costoUnitario: r.totalCantidad > 0 ? (r.totalCosto / r.totalCantidad) : r.costoUnitario,
-            }))
+            .map(r => {
+                const totalCostoRounded = round2(r.totalCosto);
+                return {
+                    ...r,
+                    totalCosto: totalCostoRounded,
+                    costoUnitario: r.totalCantidad > 0 ? round2(totalCostoRounded / r.totalCantidad) : round2(r.costoUnitario),
+                };
+            })
             .sort((a, b) => {
                 const cmpName = a.productoNombre.localeCompare(b.productoNombre, 'es', { sensitivity: 'base', numeric: true });
                 if (cmpName !== 0) return cmpName;
@@ -452,7 +457,7 @@ const MermasPage: React.FC = () => {
 
         const activeCols = MOTIVO_COLUMNS.filter(c => (motivoTotals[c.key] || 0) > 0);
         const totalCantidad = rows.reduce((acc, r) => acc + r.totalCantidad, 0);
-        const totalCosto = rows.reduce((acc, r) => acc + r.totalCosto, 0);
+        const totalCosto = round2(rows.reduce((acc, r) => acc + r.totalCosto, 0));
 
         return {
             consolidatedMermas: rows,

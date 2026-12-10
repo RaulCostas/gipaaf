@@ -794,12 +794,20 @@ const CobranzasPage: React.FC = () => {
         printData('Reporte de Cobranzas / Pagos de Clientes', getExportColumns(), mappedExportData, getFiltersText(), getTotalsFooter(), 'portrait');
     };
     const handleExportPDF = () => {
-        if (!mappedExportData.length) return;
-        exportToPDF('Reporte de Cobranzas / Pagos de Clientes', getExportColumns(), mappedExportData, 'cobranzas_clientes_reporte', getFiltersText(), getTotalsFooter(), 'portrait');
+        const cobranzasActivas = mappedExportData.filter(p => p.activo !== false);
+        if (!cobranzasActivas.length) {
+            toast.error('No hay cobranzas activas para exportar');
+            return;
+        }
+        exportToPDF('Reporte de Cobranzas / Pagos de Clientes', getExportColumns(), cobranzasActivas, 'cobranzas_clientes_reporte', getFiltersText(), getTotalsFooter(), 'portrait');
     };
     const handleExportExcel = () => {
-        if (!mappedExportData.length) return;
-        exportToExcel(getExcelColumns(), mappedExportData, 'cobranzas_clientes_reporte', getTotalsFooter());
+        const cobranzasActivas = mappedExportData.filter(p => p.activo !== false);
+        if (!cobranzasActivas.length) {
+            toast.error('No hay cobranzas activas para exportar');
+            return;
+        }
+        exportToExcel(getExcelColumns(), cobranzasActivas, 'cobranzas_clientes_reporte', getTotalsFooter());
     };
 
     // Financial KPI Totals

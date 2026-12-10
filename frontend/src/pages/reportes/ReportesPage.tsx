@@ -837,13 +837,15 @@ const ReportesPage: React.FC = () => {
         let totalValorVenta = 0;
         const totalItems = filteredProductos.length;
 
+        const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
         filteredProductos.forEach(p => {
             const { totalExistencias: ex } = getProductStockData(p.id);
             const pCompra = Number(p.precioCompra) || 0;
             const pVenta = Number(p.precioVenta) || 0;
             totalExistencias += ex;
-            totalValorCosto += ex * pCompra;
-            totalValorVenta += ex * pVenta;
+            totalValorCosto = round2(totalValorCosto + round2(ex * pCompra));
+            totalValorVenta = round2(totalValorVenta + round2(ex * pVenta));
         });
 
         const margenPotencial = totalValorVenta - totalValorCosto;
@@ -1601,14 +1603,65 @@ const ReportesPage: React.FC = () => {
             const fecha = v.fecha ? v.fecha.split('T')[0] : '';
             const fechaFormatted = fecha ? fecha.split('-').reverse().join('/') : '-';
 
-            // Factor de descuento global de la venta (si existiera descuento general / promoción sobre la nota)
-            const notaSubtotal = Number(v.subtotal) || 0;
-            const notaTotal = Number(v.total) || 0;
-            const factorDescuentoGlobal = (notaSubtotal > 0 && notaTotal >= 0 && notaTotal < notaSubtotal)
-                ? (notaTotal / notaSubtotal)
-                : 1;
+            const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+            const detalles = v.detalles || [];
 
-            (v.detalles || []).forEach((det: any, idx: number) => {
+            // Calcular subtotal tras descuentos por ítem para todos los ítems de la venta
+            // antes de aplicar filtros por producto/marca, para conciliar centavos exactos con v.total
+            const rawSubtotals = detalles.map((det: any) => {
+                const cantidad = Number(det.cantidad || 0);
+                const precioUnitarioLista = Number(det.precioUnitario || 0);
+                const descItemPorc = Number(det.descuentoPorcentaje || 0);
+                const hasItemFijo = Boolean(det.aplicaDescuentoFijo);
+
+                let sub = Number(det.subtotal);
+                if ((isNaN(sub) || sub === 0) && cantidad > 0 && precioUnitarioLista > 0) {
+                    sub = cantidad * precioUnitarioLista;
+                    if (descItemPorc > 0) sub = sub * (1 - descItemPorc / 100);
+                    if (hasItemFijo) sub = sub * 0.97;
+                }
+                return sub || 0;
+            });
+
+            const sumRawSubtotals = rawSubtotals.reduce((acc: number, s: number) => acc + s, 0);
+            const notaTotal = round2(Number(v.total) || 0);
+
+            // Prorrateo con reconciliación exacta de centavos (Método del Resto Mayor)
+            // Garantiza que la suma a 2 decimales de los ítems de cada venta coincida al centavo con v.total
+            const exactCentsList = rawSubtotals.map((raw: number) => {
+                const exactVal = (sumRawSubtotals > 0 && notaTotal >= 0)
+                    ? (raw * (notaTotal / sumRawSubtotals))
+                    : raw;
+                return exactVal * 100;
+            });
+            const roundedCentsList = exactCentsList.map((c: number) => Math.round(c));
+
+            if (sumRawSubtotals > 0 && notaTotal >= 0 && exactCentsList.length > 0) {
+                const targetCents = Math.round(notaTotal * 100);
+                const diffCents = targetCents - roundedCentsList.reduce((acc: number, c: number) => acc + c, 0);
+                if (diffCents !== 0 && Math.abs(diffCents) <= exactCentsList.length) {
+                    const indices = exactCentsList.map((_: number, i: number) => i);
+                    if (diffCents > 0) {
+                        indices.sort((a: number, b: number) =>
+                            (exactCentsList[b] - roundedCentsList[b]) - (exactCentsList[a] - roundedCentsList[a])
+                        );
+                        for (let k = 0; k < diffCents; k++) {
+                            roundedCentsList[indices[k]] += 1;
+                        }
+                    } else {
+                        indices.sort((a: number, b: number) =>
+                            (exactCentsList[a] - roundedCentsList[a]) - (exactCentsList[b] - roundedCentsList[b])
+                        );
+                        for (let k = 0; k < Math.abs(diffCents); k++) {
+                            if (roundedCentsList[indices[k]] > 0) {
+                                roundedCentsList[indices[k]] -= 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            detalles.forEach((det: any, idx: number) => {
                 const prodId = det.producto?.id || det.productoId;
                 const fullProd = productsMap.get(prodId) || det.producto;
 
@@ -1625,20 +1678,9 @@ const ReportesPage: React.FC = () => {
                 const productoCodigo = fullProd?.codigo || det.producto?.codigo || '-';
                 const cantidad = Number(det.cantidad || 0);
                 const precioUnitarioLista = Number(det.precioUnitario || 0);
-                const descItemPorc = Number(det.descuentoPorcentaje || 0);
-                const hasItemFijo = Boolean(det.aplicaDescuentoFijo);
 
-                // Subtotal neto del ítem aplicando descuentos por ítem (descuentoPorcentaje y 3% fijo si aplica)
-                let subtotalTrasDescItem = Number(det.subtotal);
-                if ((isNaN(subtotalTrasDescItem) || subtotalTrasDescItem === 0) && cantidad > 0 && precioUnitarioLista > 0) {
-                    let sub = cantidad * precioUnitarioLista;
-                    if (descItemPorc > 0) sub = sub * (1 - descItemPorc / 100);
-                    if (hasItemFijo) sub = sub * 0.97;
-                    subtotalTrasDescItem = sub;
-                }
-
-                // Aplicar también descuento global de la nota (si existe) para que la suma concuerde con el total cobrado
-                const subtotalVenta = subtotalTrasDescItem * factorDescuentoGlobal;
+                // Subtotal neto conciliado exactamente a 2 decimales (sin deriva de redondeo al sumar en Excel)
+                const subtotalVenta = roundedCentsList[idx] / 100;
                 const precioVenta = cantidad > 0 ? (subtotalVenta / cantidad) : precioUnitarioLista;
                 const tieneDescuento = Math.abs(precioUnitarioLista - precioVenta) > 0.005;
 
@@ -1672,8 +1714,9 @@ const ReportesPage: React.FC = () => {
                     subtotalCosto = precioCompra * cantidad;
                 }
 
+                const subtotalCostoExacto = round2(subtotalCosto);
                 const gananciaUnitaria = precioVenta - precioCompra;
-                const gananciaTotal = subtotalVenta - subtotalCosto;
+                const gananciaTotal = round2(subtotalVenta - subtotalCostoExacto);
 
                 if (ventaProdSearchTerm.trim()) {
                     const term = ventaProdSearchTerm.toLowerCase();
@@ -1711,7 +1754,7 @@ const ReportesPage: React.FC = () => {
                     gananciaUnitaria,
                     gananciaTotal,
                     subtotalVenta,
-                    subtotalCosto,
+                    subtotalCosto: subtotalCostoExacto,
                     estado: v.estado || 'CONFIRMADA',
                     rawVenta: v
                 });
@@ -2573,8 +2616,9 @@ const ReportesPage: React.FC = () => {
             if (!mappedExportDataVentasProducto.length) return;
             exportToPDF('Reporte de Ventas por Producto', exportColumnsVentasProducto, mappedExportDataVentasProducto, 'ventas_por_producto_reporte', getFiltersTextVentasProducto(), exportFooterVentasProducto, 'landscape');
         } else if (activeTab === 'cobranzas') {
-            if (!mappedExportDataCobranzas.length) return;
-            exportToPDF('Reporte de Cobranzas / Pagos de Clientes', getExportColumnsCobranzas(), mappedExportDataCobranzas, 'cobranzas_reporte', getFiltersTextCobranzas(), undefined, 'landscape');
+            const cobranzasPdf = mappedExportDataCobranzas.filter(p => p.activo !== false);
+            if (!cobranzasPdf.length) return;
+            exportToPDF('Reporte de Cobranzas / Pagos de Clientes', getExportColumnsCobranzas(), cobranzasPdf, 'cobranzas_reporte', getFiltersTextCobranzas(), undefined, 'landscape');
         } else if (activeTab === 'compras') {
             if (!mappedExportDataCompras.length) return;
             exportToPDF('Reporte de Compras Realizadas', getExportColumnsCompras(), mappedExportDataCompras, 'compras_reporte', getFiltersTextCompras());
@@ -2600,8 +2644,9 @@ const ReportesPage: React.FC = () => {
             if (!mappedExportDataVentasProducto.length) return;
             exportToExcel(exportColumnsVentasProducto, mappedExportDataVentasProducto, 'ventas_por_producto_reporte', exportFooterVentasProducto);
         } else if (activeTab === 'cobranzas') {
-            if (!mappedExportDataCobranzas.length) return;
-            exportToExcel(getExportColumnsCobranzas(), mappedExportDataCobranzas, 'cobranzas_reporte');
+            const cobranzasExcel = mappedExportDataCobranzas.filter(p => p.activo !== false);
+            if (!cobranzasExcel.length) return;
+            exportToExcel(getExportColumnsCobranzas(), cobranzasExcel, 'cobranzas_reporte');
         } else if (activeTab === 'compras') {
             if (!mappedExportDataCompras.length) return;
             exportToExcel(getExportColumnsCompras(), mappedExportDataCompras, 'compras_reporte');

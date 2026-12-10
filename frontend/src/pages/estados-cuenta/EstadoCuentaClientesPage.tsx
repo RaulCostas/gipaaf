@@ -827,9 +827,10 @@ const EstadoCuentaClientesPage: React.FC = () => {
             const vencStr = mora.fechaVenc ? format(mora.fechaVenc, 'dd/MM/yyyy') : (mora.diasCredito > 0 ? `${mora.diasCredito} días` : 'Contado');
 
             const tc = Number(v.tipoCambio) || 6.96;
-            grp.totalVenta += isUSD ? total * tc : total;
-            grp.totalCobrado += isUSD ? cobrado * tc : cobrado;
-            grp.totalSaldo += isUSD ? saldo * tc : saldo;
+            const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+            grp.totalVenta = round2(grp.totalVenta + (isUSD ? round2(total * tc) : round2(total)));
+            grp.totalCobrado = round2(grp.totalCobrado + (isUSD ? round2(cobrado * tc) : round2(cobrado)));
+            grp.totalSaldo = round2(grp.totalSaldo + (isUSD ? round2(saldo * tc) : round2(saldo)));
 
             const totalFormatted = total.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             const cobradoFormatted = cobrado.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -895,15 +896,16 @@ const EstadoCuentaClientesPage: React.FC = () => {
 
         const targetList = selectedClientForDetail ? currentClientVentas : filteredVentas;
 
+        const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
         targetList.forEach(v => {
             const total = Number(v.total) || 0;
             const saldo = Number(v.saldo) || 0;
             const cobrado = Math.max(0, total - saldo);
             const tc = Number(v.tipoCambio) || 6.96;
             const isUSD = v.moneda === 'USD';
-            totalVenta   += isUSD ? total   * tc : total;
-            totalCobrado += isUSD ? cobrado * tc : cobrado;
-            totalSaldo   += isUSD ? saldo   * tc : saldo;
+            totalVenta   = round2(totalVenta   + (isUSD ? round2(total   * tc) : round2(total)));
+            totalCobrado = round2(totalCobrado + (isUSD ? round2(cobrado * tc) : round2(cobrado)));
+            totalSaldo   = round2(totalSaldo   + (isUSD ? round2(saldo   * tc) : round2(saldo)));
         });
 
         const fmt = (n: number) => n.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
