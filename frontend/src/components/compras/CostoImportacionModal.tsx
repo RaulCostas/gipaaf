@@ -3,7 +3,7 @@ import Modal from '../ui/Modal';
 import { 
     Calculator, Plus, Trash2, Save, X, Printer, 
     Sparkles, DollarSign, Calendar, Building2, Package, Coins,
-    CreditCard, Receipt, FileText, Upload, Eye, FileDown
+    CreditCard, Receipt, FileText, Upload, Eye, FileDown, FileSpreadsheet
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { importacionService } from '../../api/importacionService';
@@ -13,6 +13,7 @@ import { format } from 'date-fns';
 import { useQueryClient } from '@tanstack/react-query';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import { getBase64ImageFromURL } from '../../utils/exportUtils';
 
 interface CostoImportacionModalProps {
@@ -707,10 +708,274 @@ export const CostoImportacionModal: React.FC<CostoImportacionModalProps> = ({
             );
 
             doc.save(`costo_importacion_${compra?.numero || 'liquidacion'}.pdf`);
-            toast.success('Documento PDF exportado correctamente');
         } catch (error) {
             console.error('Error generating PDF:', error);
             toast.error('Error al generar el archivo PDF');
+        }
+    };
+
+    // Export liquidation sheet as Excel
+    const handleExportExcel = () => {
+        try {
+            const sucursalName = selectedSucursalObj?.nombre || '';
+            const ciudadName = selectedSucursalObj?.ciudad?.nombre ? ` - ${selectedSucursalObj.ciudad.nombre}` : '';
+            const fechaFormatted = fecha ? fecha.split('-').reverse().join('/') : '-';
+
+            const aoa: (string | number | null)[][] = [];
+            const numFormats: Array<{ r: number; c: number; z: string }> = [];
+            const stringCells: Array<{ r: number; c: number }> = [];
+
+            // Header section
+            aoa.push([`COSTO IMPORTACIÓN ${provNombre}`.toUpperCase()]);
+            if (sucursalName) {
+                aoa.push([`COSTO ALMACÉN ${sucursalName.toUpperCase()}${ciudadName.toUpperCase()}`]);
+            }
+            aoa.push([]);
+
+            // Metadata rows
+            aoa.push(['N° Compra:', compra?.numero || '-', 'Fecha Liquidación:', fechaFormatted]);
+            if (isUSD) {
+                const tcRowIdx = aoa.length;
+                aoa.push([
+                    'Moneda Compra:',
+                    monedaCompra,
+                    'T/C Compra:',
+                    Number(compra?.tipoCambio ?? 6.96),
+                    'T/C FOB:',
+                    Number(tcFobNum.toFixed(2))
+                ]);
+                numFormats.push({ r: tcRowIdx, c: 3, z: '#,##0.00' });
+                numFormats.push({ r: tcRowIdx, c: 5, z: '#,##0.00' });
+            } else {
+                aoa.push(['Moneda Compra:', monedaCompra]);
+            }
+            if (metodoPago || referencia) {
+                aoa.push([
+                    'Forma de Pago:',
+                    metodoPago || '-',
+                    'Referencia / DUI:',
+                    referencia || '-'
+                ]);
+            }
+
+            aoa.push([]);
+
+            // Table 1: Desglose de Costos y Partidas de Gasto
+            aoa.push(['DESGLOSE DE COSTOS Y PARTIDAS DE GASTO']);
+            if (isUSD) {
+                aoa.push(['Concepto / Motivo', 'Dólares ($)', 'T/C (Bs./$)', 'Bolivianos (Bs.)', 'Porcentual (%)']);
+                const fobRowIdx = aoa.length;
+                aoa.push([
+                    `Costo FOB ${provNombre}`,
+                    Number(costoFobUsd.toFixed(2)),
+                    Number(tcFobNum.toFixed(2)),
+                    Number(costoFobBob.toFixed(2)),
+                    '100% (Base)'
+                ]);
+                numFormats.push({ r: fobRowIdx, c: 1, z: '#,##0.00' });
+                numFormats.push({ r: fobRowIdx, c: 2, z: '#,##0.00' });
+                numFormats.push({ r: fobRowIdx, c: 3, z: '#,##0.00' });
+
+                gastos.forEach(g => {
+                    const itemTc = g.tipoCambio !== undefined && g.tipoCambio !== '' ? Number(g.tipoCambio) : 0;
+                    const montoUsd = Number(g.montoUsd) || 0;
+                    const montoBob = Number(g.montoBob) || 0;
+                    const itemPct = costoFobBob > 0 ? montoBob / costoFobBob : 0;
+                    const rIdx = aoa.length;
+                    aoa.push([
+                        g.motivo || '-',
+                        montoUsd > 0 ? Number(montoUsd.toFixed(2)) : null,
+                        itemTc > 0 ? Number(itemTc.toFixed(2)) : null,
+                        Number(montoBob.toFixed(2)),
+                        Number(itemPct.toFixed(6))
+                    ]);
+                    if (montoUsd > 0) numFormats.push({ r: rIdx, c: 1, z: '#,##0.00' });
+                    if (itemTc > 0) numFormats.push({ r: rIdx, c: 2, z: '#,##0.00' });
+                    numFormats.push({ r: rIdx, c: 3, z: '#,##0.00' });
+                    numFormats.push({ r: rIdx, c: 4, z: '0.00%' });
+                });
+
+                const costoTotalRowIdx = aoa.length;
+                aoa.push(['Costo Total (FOB + Gastos)', null, null, Number(costoTotalBob.toFixed(2)), null]);
+                numFormats.push({ r: costoTotalRowIdx, c: 3, z: '#,##0.00' });
+
+                const totalGastosRowIdx = aoa.length;
+                aoa.push([
+                    'Total Gastos',
+                    null,
+                    null,
+                    Number(totalGastosBob.toFixed(2)),
+                    Number((porcentajeGastosTotal / 100).toFixed(6))
+                ]);
+                numFormats.push({ r: totalGastosRowIdx, c: 3, z: '#,##0.00' });
+                numFormats.push({ r: totalGastosRowIdx, c: 4, z: '0.00%' });
+            } else {
+                aoa.push(['Concepto / Motivo', 'Bolivianos (Bs.)', 'Porcentual (%)']);
+                const fobRowIdx = aoa.length;
+                aoa.push([
+                    `Costo FOB ${provNombre}`,
+                    Number(costoFobBob.toFixed(2)),
+                    '100% (Base)'
+                ]);
+                numFormats.push({ r: fobRowIdx, c: 1, z: '#,##0.00' });
+
+                gastos.forEach(g => {
+                    const montoBob = Number(g.montoBob) || 0;
+                    const itemPct = costoFobBob > 0 ? montoBob / costoFobBob : 0;
+                    const rIdx = aoa.length;
+                    aoa.push([
+                        g.motivo || '-',
+                        Number(montoBob.toFixed(2)),
+                        Number(itemPct.toFixed(6))
+                    ]);
+                    numFormats.push({ r: rIdx, c: 1, z: '#,##0.00' });
+                    numFormats.push({ r: rIdx, c: 2, z: '0.00%' });
+                });
+
+                const costoTotalRowIdx = aoa.length;
+                aoa.push(['Costo Total (FOB + Gastos)', Number(costoTotalBob.toFixed(2)), null]);
+                numFormats.push({ r: costoTotalRowIdx, c: 1, z: '#,##0.00' });
+
+                const totalGastosRowIdx = aoa.length;
+                aoa.push([
+                    'Total Gastos',
+                    Number(totalGastosBob.toFixed(2)),
+                    Number((porcentajeGastosTotal / 100).toFixed(6))
+                ]);
+                numFormats.push({ r: totalGastosRowIdx, c: 1, z: '#,##0.00' });
+                numFormats.push({ r: totalGastosRowIdx, c: 2, z: '0.00%' });
+            }
+
+            aoa.push([]);
+
+            // Table 2: Actualización de Costos por Producto
+            aoa.push(['ACTUALIZACIÓN DE COSTOS POR PRODUCTO']);
+            if (isUSD) {
+                aoa.push([
+                    'Código',
+                    'Producto',
+                    'Cant.',
+                    'Costo FOB Unit. ($)',
+                    'Costo FOB Unit. (Bs.)',
+                    'Nuevo Costo Real (Bs.)',
+                    'Costo Total Real (Bs.)'
+                ]);
+            } else {
+                aoa.push([
+                    'Código',
+                    'Producto',
+                    'Cant.',
+                    'Costo FOB Unit. (Bs.)',
+                    'Nuevo Costo Real (Bs.)',
+                    'Costo Total Real (Bs.)'
+                ]);
+            }
+
+            let totalCant = 0;
+            let totalCostoReal = 0;
+
+            productosPreview.forEach((p: any) => {
+                const cant = Number(p.cantidad) || 0;
+                const costoRealTotal = Number((cant * p.nuevoPrecioCompra).toFixed(2));
+                totalCant += cant;
+                totalCostoReal = Number((totalCostoReal + costoRealTotal).toFixed(2));
+
+                const rIdx = aoa.length;
+                if (isUSD) {
+                    aoa.push([
+                        String(p.codigo || '-'),
+                        p.nombre || 'Producto',
+                        cant,
+                        Number(p.precioUnitarioOriginal.toFixed(2)),
+                        Number(p.precioUnitarioFobBob.toFixed(2)),
+                        Number(p.nuevoPrecioCompra.toFixed(2)),
+                        costoRealTotal
+                    ]);
+                    stringCells.push({ r: rIdx, c: 0 });
+                    numFormats.push({ r: rIdx, c: 2, z: '#,##0' });
+                    numFormats.push({ r: rIdx, c: 3, z: '#,##0.00' });
+                    numFormats.push({ r: rIdx, c: 4, z: '#,##0.00' });
+                    numFormats.push({ r: rIdx, c: 5, z: '#,##0.00' });
+                    numFormats.push({ r: rIdx, c: 6, z: '#,##0.00' });
+                } else {
+                    aoa.push([
+                        String(p.codigo || '-'),
+                        p.nombre || 'Producto',
+                        cant,
+                        Number(p.precioUnitarioOriginal.toFixed(2)),
+                        Number(p.nuevoPrecioCompra.toFixed(2)),
+                        costoRealTotal
+                    ]);
+                    stringCells.push({ r: rIdx, c: 0 });
+                    numFormats.push({ r: rIdx, c: 2, z: '#,##0' });
+                    numFormats.push({ r: rIdx, c: 3, z: '#,##0.00' });
+                    numFormats.push({ r: rIdx, c: 4, z: '#,##0.00' });
+                    numFormats.push({ r: rIdx, c: 5, z: '#,##0.00' });
+                }
+            });
+
+            // Products totals row
+            const prodTotalRowIdx = aoa.length;
+            if (isUSD) {
+                aoa.push(['TOTALES', `${productosPreview.length} productos`, totalCant, null, null, null, totalCostoReal]);
+                numFormats.push({ r: prodTotalRowIdx, c: 2, z: '#,##0' });
+                numFormats.push({ r: prodTotalRowIdx, c: 6, z: '#,##0.00' });
+            } else {
+                aoa.push(['TOTALES', `${productosPreview.length} productos`, totalCant, null, null, totalCostoReal]);
+                numFormats.push({ r: prodTotalRowIdx, c: 2, z: '#,##0' });
+                numFormats.push({ r: prodTotalRowIdx, c: 5, z: '#,##0.00' });
+            }
+
+            aoa.push([]);
+            aoa.push([
+                `Fórmula aplicada: Total Gastos x 100 / Costo FOB = ${porcentajeGastosTotal.toFixed(2)}% de incremento aplicado al costo de compra de cada producto.`
+            ]);
+
+            const worksheet = XLSX.utils.aoa_to_sheet(aoa);
+
+            // Preserve product codes as strings (avoid stripping leading zeros)
+            stringCells.forEach(({ r, c }) => {
+                const cellRef = XLSX.utils.encode_cell({ r, c });
+                if (worksheet[cellRef]) {
+                    worksheet[cellRef].t = 's';
+                    worksheet[cellRef].z = '@';
+                }
+            });
+
+            // Apply numeric formats
+            numFormats.forEach(({ r, c, z }) => {
+                const cellRef = XLSX.utils.encode_cell({ r, c });
+                if (worksheet[cellRef] && typeof worksheet[cellRef].v === 'number') {
+                    worksheet[cellRef].z = z;
+                }
+            });
+
+            // Column widths
+            worksheet['!cols'] = isUSD
+                ? [
+                    { wch: 36 },
+                    { wch: 42 },
+                    { wch: 14 },
+                    { wch: 20 },
+                    { wch: 22 },
+                    { wch: 24 },
+                    { wch: 24 }
+                ]
+                : [
+                    { wch: 36 },
+                    { wch: 42 },
+                    { wch: 14 },
+                    { wch: 22 },
+                    { wch: 24 },
+                    { wch: 24 }
+                ];
+
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'Liquidación');
+            XLSX.writeFile(workbook, `costo_importacion_${compra?.numero || 'liquidacion'}.xlsx`);
+        } catch (error) {
+            console.error('Error generating Excel:', error);
+            toast.error('Error al generar el archivo Excel');
         }
     };
 
@@ -1181,7 +1446,7 @@ export const CostoImportacionModal: React.FC<CostoImportacionModalProps> = ({
 
                     {/* Modal Footer Actions */}
                     <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-border">
-                        <div className="flex items-center gap-2 w-full sm:w-auto">
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                             <button
                                 type="button"
                                 onClick={handlePrint}
@@ -1196,6 +1461,14 @@ export const CostoImportacionModal: React.FC<CostoImportacionModalProps> = ({
                                 title="Descargar planilla de liquidación en formato PDF"
                             >
                                 <FileDown className="w-4 h-4" /> Exportar PDF
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleExportExcel}
+                                className="inline-flex items-center gap-2 px-4 py-2 border border-emerald-200 dark:border-emerald-900/40 rounded-lg text-xs font-bold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 transition-all shadow-sm cursor-pointer w-full sm:w-auto justify-center"
+                                title="Descargar planilla de liquidación en formato Excel"
+                            >
+                                <FileSpreadsheet className="w-4 h-4" /> Exportar Excel
                             </button>
                         </div>
 
