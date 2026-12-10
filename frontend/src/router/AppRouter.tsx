@@ -35,10 +35,12 @@ import ConfiguracionPage from '../pages/configuracion/ConfiguracionPage';
 import ReportesPage from '../pages/reportes/ReportesPage';
 import UtilidadesPage from '../pages/utilidades/UtilidadesPage';
 import WhatsAppPage from '../pages/whatsapp/WhatsAppPage';
+import AutoUpdateWatcher from '../components/common/AutoUpdateWatcher';
 
 const AppRouter: React.FC = () => {
     return (
         <BrowserRouter>
+            <AutoUpdateWatcher />
             <Routes>
                 <Route path="/login" element={<LoginPage />} />
 
