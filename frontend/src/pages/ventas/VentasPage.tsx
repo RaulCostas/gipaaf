@@ -1690,9 +1690,7 @@ const VentasPage: React.FC = () => {
                                             <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Cant.</th>
                                             <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">P.Unit</th>
                                             <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Desc. %</th>
-                                            {isViewing && newVenta.detalles.some((det: any) => Boolean(det.aplicaDescuentoFijo)) && (
-                                                <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">3% Fijo</th>
-                                            )}
+                                            <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">3% Fijo</th>
                                             <th className="p-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Subtotal</th>
                                             <th className="p-3"></th>
                                         </tr>
@@ -1700,7 +1698,7 @@ const VentasPage: React.FC = () => {
                                     <tbody className="divide-y">
                                         {newVenta.detalles.length === 0 && (
                                             <tr>
-                                                <td colSpan={isViewing && newVenta.detalles.some((det: any) => Boolean(det.aplicaDescuentoFijo)) ? 7 : 6} className="p-8 text-center text-muted-foreground italic">
+                                                <td colSpan={7} className="p-8 text-center text-muted-foreground italic">
                                                     El carrito está vacío.
                                                 </td>
                                             </tr>
@@ -1800,19 +1798,17 @@ const VentasPage: React.FC = () => {
                                                         </div>
                                                     </td>
 
-                                                    {isViewing && newVenta.detalles.some((det: any) => Boolean(det.aplicaDescuentoFijo)) && (
-                                                        <td className="p-3 text-center">
-                                                            <label className="inline-flex items-center justify-center cursor-pointer select-none">
-                                                                <input
-                                                                    disabled={isViewing}
-                                                                    type="checkbox"
-                                                                    checked={Boolean(det.aplicaDescuentoFijo)}
-                                                                    onChange={(e) => updateDetail(index, 'aplicaDescuentoFijo', e.target.checked)}
-                                                                    className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
-                                                                />
-                                                            </label>
-                                                        </td>
-                                                    )}
+                                                    <td className="p-3 text-center">
+                                                        <label className="inline-flex items-center justify-center cursor-pointer select-none">
+                                                            <input
+                                                                disabled={isViewing}
+                                                                type="checkbox"
+                                                                checked={Boolean(det.aplicaDescuentoFijo)}
+                                                                onChange={(e) => updateDetail(index, 'aplicaDescuentoFijo', e.target.checked)}
+                                                                className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
+                                                            />
+                                                        </label>
+                                                    </td>
 
                                                     <td className={`p-3 text-center font-bold ${isExceeded ? 'text-red-600' : ''}`}>
                                                         <div className="flex flex-col items-center">
