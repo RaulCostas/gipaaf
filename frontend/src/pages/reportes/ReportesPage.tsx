@@ -1406,8 +1406,22 @@ const ReportesPage: React.FC = () => {
         { header: 'Estado', dataKey: 'estado' }
     ];
 
+    const sortByFechaAsc = <T extends { fecha?: string | null; creadoEn?: string | null; id?: number | string }>(
+        list: T[]
+    ): T[] => {
+        return [...list].sort((a, b) => {
+            const dateA = (a.fecha || '').substring(0, 10);
+            const dateB = (b.fecha || '').substring(0, 10);
+            if (dateA !== dateB) return dateA.localeCompare(dateB);
+            if (a.creadoEn && b.creadoEn && a.creadoEn !== b.creadoEn) {
+                return String(a.creadoEn).localeCompare(String(b.creadoEn));
+            }
+            return Number(a.id || 0) - Number(b.id || 0);
+        });
+    };
+
     const mappedExportDataVentas = useMemo(() => {
-        return filteredVentas.map(s => {
+        return sortByFechaAsc(filteredVentas).map(s => {
             const subTotalCalc = (Number(s.total) || 0) + (Number(s.descuento) || 0) + (Number(s.descuentoPromocion) || 0);
             const descCalc = (Number(s.descuento) || 0) + (Number(s.descuentoPromocion) || 0);
             const docInfo = s.conFactura ? `FAC: ${s.numeroFactura || 'S/N'}` : 'Nota de Entrega';
@@ -1822,7 +1836,15 @@ const ReportesPage: React.FC = () => {
     ];
 
     const mappedExportDataVentasProducto = useMemo(() => {
-        return ventasPorProductoItems.map(item => ({
+        const sortedItems = [...ventasPorProductoItems].sort((a, b) => {
+            const dateA = (a.fecha || '').substring(0, 10);
+            const dateB = (b.fecha || '').substring(0, 10);
+            if (dateA !== dateB) return dateA.localeCompare(dateB);
+            if (a.ventaId !== b.ventaId) return (a.ventaId || 0) - (b.ventaId || 0);
+            return 0;
+        });
+
+        return sortedItems.map(item => ({
             fechaFormatted: item.fechaFormatted,
             ciudadSucursal: item.ciudadSucursal,
             nroVenta: item.nroVenta,
@@ -1988,7 +2010,7 @@ const ReportesPage: React.FC = () => {
     ];
 
     const mappedExportDataCobranzas = useMemo(() => {
-        return filteredCobranzas.map(p => {
+        return sortByFechaAsc(filteredCobranzas).map(p => {
             const montoFormateado = Number(p.monto).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             const totalVentaFormateado = p.nota ? Number(p.nota.total || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-';
             const saldoFormateado = p.nota ? Number(p.nota.saldo || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-';
@@ -2127,7 +2149,7 @@ const ReportesPage: React.FC = () => {
     ];
 
     const mappedExportDataCompras = useMemo(() => {
-        return filteredCompras.map(s => {
+        return sortByFechaAsc(filteredCompras).map(s => {
             const subTotalCalc = (Number(s.total) || 0) + (Number(s.descuento) || 0);
             const descCalc = Number(s.descuento) || 0;
             const provPersona = s.proveedor?.persona ? `${s.proveedor.persona.nombres} ${s.proveedor.persona.apellidos}`.trim() : '';
@@ -2255,7 +2277,7 @@ const ReportesPage: React.FC = () => {
     }, [pagosProveedoresList, selectedSucursal, selectedCiudad, pagoProvSearchTerm, filtroPagoProvProveedor, filtroPagoProvEstado, filtroPagoProvMetodo, pagoProvFechaDesde, pagoProvFechaHasta]);
 
     const exportColumnsPagosProveedores = [
-        { header: 'Fecha', dataKey: 'fecha' },
+        { header: 'Fecha', dataKey: 'fechaFormatted' },
         { header: 'Nro Compra', dataKey: 'notaNumero' },
         { header: 'Proveedor', dataKey: 'proveedorNombre' },
         { header: 'Método de Pago', dataKey: 'metodoPago' },
@@ -2267,7 +2289,7 @@ const ReportesPage: React.FC = () => {
     ];
 
     const mappedExportDataPagosProveedores = useMemo(() => {
-        return filteredPagosProveedores.map(p => {
+        return sortByFechaAsc(filteredPagosProveedores).map(p => {
             const montoFormateado = Number(p.monto).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             const provPersona = p.proveedor?.persona ? `${p.proveedor.persona.nombres} ${p.proveedor.persona.apellidos}`.trim() : '';
             const provNombre = p.proveedor?.empresa ? `${p.proveedor.empresa}${provPersona ? ` (${provPersona})` : ''}` : (provPersona || 'Proveedor');
@@ -2275,6 +2297,7 @@ const ReportesPage: React.FC = () => {
             const saldoFormateado = p.nota?.saldo != null ? Number(p.nota.saldo).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-';
             return {
                 ...p,
+                fechaFormatted: p.fecha ? p.fecha.split('T')[0].split('-').reverse().join('/') : '-',
                 proveedorNombre: provNombre,
                 notaNumero: p.nota?.numero || '-',
                 totalCompraFormateado,
