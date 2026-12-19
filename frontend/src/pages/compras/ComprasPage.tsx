@@ -439,6 +439,7 @@ const ComprasPage: React.FC = () => {
     };
 
     const openEditModal = (nota: any) => {
+        setError(null);
         setNewNota({
             id: nota.id,
             estado: nota.estado,
@@ -469,6 +470,7 @@ const ComprasPage: React.FC = () => {
     };
 
     const openViewModal = (nota: any) => {
+        setError(null);
         setNewNota({
             id: nota.id,
             estado: nota.estado,
@@ -500,6 +502,8 @@ const ComprasPage: React.FC = () => {
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (createMutation.isPending || updateMutation.isPending) return;
+        setError(null);
         if (newNota.detalles.length === 0) {
             setError('Debe agregar al menos un producto');
             return;
@@ -1006,7 +1010,7 @@ const ComprasPage: React.FC = () => {
 
             <Sheet
                 isOpen={isCreating}
-                onClose={() => setIsCreating(false)}
+                onClose={() => { setIsCreating(false); setError(null); }}
                 title={
                     <span className="flex items-center gap-2 text-primary">
                         <Package className="w-6 h-6 text-primary/80" />
@@ -1342,10 +1346,17 @@ const ComprasPage: React.FC = () => {
                             {!isViewing && (
                                 <button
                                     type="submit"
-                                    className="px-6 py-2.5 bg-primary text-primary-foreground rounded-xl text-sm font-bold shadow-md hover:opacity-90 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
+                                    disabled={createMutation.isPending || updateMutation.isPending}
+                                    className="px-6 py-2.5 bg-primary text-primary-foreground rounded-xl text-sm font-bold shadow-md hover:opacity-90 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 >
                                     <CheckCircle className="w-4 h-4" />
-                                    {isEditing ? 'Actualizar' : 'Registrar'}
+                                    {createMutation.isPending
+                                        ? 'Registrando...'
+                                        : updateMutation.isPending
+                                            ? 'Actualizando...'
+                                            : isEditing
+                                                ? 'Actualizar'
+                                                : 'Registrar'}
                                 </button>
                             )}
                         </div>

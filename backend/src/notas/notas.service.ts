@@ -78,6 +78,9 @@ export class NotasService implements OnModuleInit {
         const sucCode = this.getSucursalCode(sucursal);
         const prefix = sucCode ? `${tipoPrefix}-${sucCode}` : tipoPrefix;
 
+        // Bloqueo transaccional por prefijo (tipo + sucursal) para evitar choques de correlativo simultáneos
+        await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`nota_num_${prefix}`]);
+
         const todasNotas = await manager
             .createQueryBuilder(Nota, 'nota')
             .withDeleted()
@@ -377,7 +380,11 @@ export class NotasService implements OnModuleInit {
             });
         } catch (error) {
             console.error('ERROR CREATING NOTA:', error);
-            require('fs').writeFileSync('last_error.log', error.stack || error.message);
+            try {
+                require('fs').writeFileSync('last_error.log', error?.stack || error?.message || String(error));
+            } catch {
+                // Ignorar errores de escritura de log en disco
+            }
             throw error;
         }
     }
