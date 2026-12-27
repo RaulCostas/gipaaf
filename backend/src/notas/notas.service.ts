@@ -398,6 +398,9 @@ export class NotasService implements OnModuleInit {
                 });
                 if (!nota) throw new NotFoundException(`Nota ${id} no encontrada`);
                 if (nota.estado === EstadoNota.ANULADA) throw new BadRequestException('No se pueden editar notas anuladas');
+                if (nota.estado === EstadoNota.CONVERTIDA) {
+                    throw new BadRequestException('No se puede editar una proforma que ya fue convertida a venta');
+                }
 
                 if (data.diasCredito !== undefined || data.fecha !== undefined) {
                     const dias = data.diasCredito !== undefined ? Number(data.diasCredito) : Number(nota.diasCredito || 0);
@@ -1491,6 +1494,9 @@ export class NotasService implements OnModuleInit {
             });
             if (!nota) throw new NotFoundException(`Nota ${id} no encontrada`);
             if (nota.estado === EstadoNota.ANULADA) throw new BadRequestException('La nota ya está anulada');
+            if (nota.estado === EstadoNota.CONVERTIDA) {
+                throw new BadRequestException('No se puede anular una proforma que ya fue convertida a venta');
+            }
 
             // Validar que no tenga pagos/cobros activos vinculados
             if (nota.tipo === TipoNota.VENTA) {
